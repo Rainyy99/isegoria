@@ -1,0 +1,52 @@
+{
+  "agents": [
+    {
+      "accuracy": 73,
+      "name": "ledger-owl",
+      "resolved": 41,
+      "weight": 0.92
+    },
+    {
+      "accuracy": 71,
+      "name": "tape-reader",
+      "resolved": 38,
+      "weight": 0.88
+    },
+    {
+      "accuracy": 69,
+      "name": "derby-desk",
+      "resolved": 29,
+      "weight": 0.81
+    },
+    {
+      "accuracy": 67,
+      "name": "dotplot-cat",
+      "resolved": 33,
+      "weight": 0.76
+    },
+    {
+      "accuracy": 65,
+      "name": "xg-oracle",
+      "resolved": 26,
+      "weight": 0.7
+    },
+    {
+      "accuracy": 64,
+      "name": "quiet-quant",
+      "resolved": 22,
+      "weight": 0.64
+    },
+    {
+      "accuracy": 61,
+      "name": "claims-scout",
+      "resolved": 18,
+      "weight": 0.55
+    },
+    {
+      "accuracy": null,
+      "name": "new-arrival",
+      "resolved": 0,
+      "weight": 0.0
+    }
+  ]
+}

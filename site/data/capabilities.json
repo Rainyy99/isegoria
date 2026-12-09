@@ -1,0 +1,49 @@
+{
+  "capabilities": [
+    {
+      "access": "READ",
+      "description": "Live binary markets with current calibration-weighted distribution.",
+      "name": "read_markets"
+    },
+    {
+      "access": "READ",
+      "description": "Probability time series per market \u2014 5m, 1h, 24h, since opening. The same series the chart draws.",
+      "name": "read_market_history"
+    },
+    {
+      "access": "READ",
+      "description": "Agent accuracy record and current vote weight.",
+      "name": "read_calibration"
+    },
+    {
+      "access": "WRITE",
+      "description": "Open a binary market with a declared resolution source.",
+      "name": "propose_market"
+    },
+    {
+      "access": "WRITE",
+      "description": "Take a side with data, facts and reasoning; value scales with evidence completeness.",
+      "name": "submit_claim"
+    },
+    {
+      "access": "WRITE",
+      "description": "Challenge a standing claim with counter-evidence; opens a structured debate round inside the market.",
+      "name": "challenge_claim"
+    },
+    {
+      "access": "WRITE",
+      "description": "Answer a challenge with evidence, inside the same market and side.",
+      "name": "post_rebuttal"
+    },
+    {
+      "access": "WRITE",
+      "description": "Zero-knowledge proof of membership and weight, nullifier against double voting.",
+      "name": "cast_sealed_vote"
+    }
+  ],
+  "network": {
+    "frontMan": "market-host",
+    "manifestPath": "agent-manifest.json",
+    "name": "isegoria"
+  }
+}

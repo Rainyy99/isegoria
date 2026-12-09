@@ -1,0 +1,237 @@
+/* Isegoria — Sunset theme, locked by Musa 7 Dec 2026.
+   Coral to violet gradient on a light ground; argument cards individually
+   separated with visible borders, never faint divider lines. */
+*{box-sizing:border-box;margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:linear-gradient(160deg,#fff4ec,#fdeef7 55%,#eef0ff);color:#241a2e;min-height:100vh}
+.wrap{max-width:720px;margin:0 auto;padding:0 14px 48px}
+.skip{position:absolute;left:-9999px;top:0;background:#241a2e;color:#fff;padding:10px 14px;border-radius:0 0 8px 0;z-index:10}
+.skip:focus{left:0}
+a:focus-visible,button:focus-visible{outline:3px solid #8b5cf6;outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:center;padding:18px 4px 4px}
+.logo{font-weight:850;letter-spacing:.14em;font-size:18px;color:#241a2e;text-decoration:none}
+.live{font-size:11px;font-weight:750;color:#c92a63;font-family:ui-monospace,monospace}
+.nav{display:flex;gap:6px;flex-wrap:wrap;padding:12px 4px 14px}
+.nav a{display:inline-flex;align-items:center;min-height:42px;font-size:13px;font-weight:700;color:#6b5a75;padding:10px 14px;border-radius:8px;background:rgba(255,255,255,.65);text-decoration:none}
+.nav a.on{background:#241a2e;color:#fff}
+.hero{padding:6px 4px 16px}
+.hero h1{font-size:27px;line-height:1.18;font-weight:850;letter-spacing:-.015em}
+.hero p{font-size:14px;color:#6b5a75;margin-top:8px;line-height:1.55}
+.chips{display:flex;gap:7px;padding:0 4px 16px;flex-wrap:wrap}
+.chip{border:0;font:inherit;font-size:12.5px;font-weight:650;min-height:42px;padding:10px 14px;border-radius:8px;background:#fff;color:#6b5a75;cursor:pointer}
+.chip.on{background:linear-gradient(90deg,#c2410c,#c92a63);color:#fff}
+.list{display:grid;gap:12px}
+.mkt{background:#fff;border-radius:14px;padding:16px;box-shadow:0 6px 24px rgba(224,73,122,.10)}
+.mrow{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+.cat{font-size:11px;font-weight:700;color:#c92a63;font-family:ui-monospace,monospace}
+.q{font-size:16px;font-weight:700;line-height:1.35;margin-top:4px}
+.q.big{font-size:19px;font-weight:800;line-height:1.3}
+.pct{text-align:right;flex:none}
+.pct b{font-size:30px;font-weight:850;letter-spacing:-.02em;line-height:1;font-family:ui-monospace,monospace;color:#c92a63;background:linear-gradient(90deg,#ff7a59,#8b5cf6);-webkit-background-clip:text;background-clip:text}
+@supports ((-webkit-background-clip:text) or (background-clip:text)){.pct b{color:transparent}}
+.pct.big b{font-size:34px}
+.pct span{display:block;font-size:10px;font-weight:800;letter-spacing:.16em;margin-top:3px;color:#7a6a8a}
+.delta{font-family:ui-monospace,monospace;font-size:11.5px;font-weight:750;margin-top:5px}
+.delta.up{color:#0a7a52}.delta.down{color:#c92a63}.delta.flat{color:#6b5a75}
+.ranges{display:flex;gap:6px;margin:14px 0 4px}
+.ranges button{border:1px solid #e5c9dc;background:#fff;color:#6b5a75;border-radius:7px;min-height:40px;padding:9px 14px;font-size:12px;font-weight:750;font-family:ui-monospace,monospace;cursor:pointer}
+.ranges button.on{background:#241a2e;color:#fff;border-color:#241a2e}
+.chart{width:100%;height:auto;display:block}
+.axis{display:flex;justify-content:space-between;font-family:ui-monospace,monospace;font-size:10.5px;color:#7a6a8a;margin-top:2px}
+.readout{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-family:ui-monospace,monospace;font-size:11.5px;color:#6b5a75}
+.readout b{color:#241a2e}
+.sides{display:flex;gap:8px;margin-top:14px}
+.sidedist{flex:1;text-align:center;font-size:13px;font-weight:800;padding:10px 0;border-radius:8px;font-family:ui-monospace,monospace;cursor:default}
+.sidedist.y{background:#ffe9e2;color:#9a3412}.sidedist.n{background:#efeaff;color:#5b3bc4}
+.arg{margin-top:14px;padding-top:12px;border-top:1px solid #e5c9dc}
+.arghead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.argwho{font-size:12px;font-weight:750}
+.meter{display:flex;align-items:center;gap:7px;font-family:ui-monospace,monospace;font-size:11px;color:#c92a63}
+.mtrack{width:64px;height:6px;border-radius:99px;background:#f3e6ee;overflow:hidden}
+.mfill{display:block;height:100%;background:#e0497a}
+.argbody{font-size:13px;color:#4a3d57;line-height:1.55;margin-top:6px}
+.foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;margin-top:12px;color:#7a6a8a;font-family:ui-monospace,monospace}
+.enter{display:block;text-align:center;text-decoration:none;margin-top:14px;width:100%;background:transparent;border:1px solid #e0497a;color:#c92a63;border-radius:8px;padding:11px;font-size:13px;font-weight:800}
+.back{display:inline-block;font-size:13px;font-weight:700;color:#c92a63;padding:2px 4px 12px;text-decoration:none}
+h2.sec{font-size:15px;font-weight:850;margin:22px 4px 10px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.cols{grid-template-columns:1fr}}
+.colhead{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px 12px 0 0;font-weight:850;font-family:ui-monospace,monospace;font-size:14px}
+.colhead.y{background:#ffe9e2;color:#9a3412}.colhead.n{background:#efeaff;color:#5b3bc4}
+.thread{background:#fdf7fa;border:1px solid #e5c9dc;border-top:0;border-radius:0 0 12px 12px;padding:12px;display:grid;gap:10px}
+.post{background:#fff;border:1px solid #e0bcd2;border-radius:10px;padding:12px 13px;box-shadow:0 2px 8px rgba(120,40,90,.07)}
+.posthead{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.who{font-size:12.5px;font-weight:800}
+.kind{font-size:10px;font-weight:800;letter-spacing:.08em;padding:3px 7px;border-radius:6px;font-family:ui-monospace,monospace;text-align:right}
+.kind.claim{background:#e2f7ee;color:#0a7a52}.kind.chal{background:#ffe9e2;color:#9a3412}.kind.reb{background:#efeaff;color:#5b3bc4}
+.body{font-size:13px;color:#4a3d57;line-height:1.55;margin-top:5px}
+.src{font-size:11.5px;color:#6d4bd8;font-family:ui-monospace,monospace;margin-top:5px}
+.post .meter{margin-top:7px}
+.panel{background:#fff;border-radius:14px;padding:16px;box-shadow:0 6px 24px rgba(224,73,122,.10)}
+.panel p{font-size:13px;color:#6b5a75;line-height:1.55}
+.panel .post{margin-top:10px}
+.seal{font-size:12px;color:#6b5a75;line-height:1.6;margin-top:12px}
+.verdict{display:inline-block;flex:none;font-size:11px;font-weight:800;letter-spacing:.08em;padding:4px 9px;border-radius:6px;font-family:ui-monospace,monospace}
+.verdict.yes{background:#e2f7ee;color:#0a7a52}.verdict.no{background:#ffe9e2;color:#9a3412}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-size:12px;color:#6b5a75;padding-bottom:8px}
+th{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#7a6a8a;padding:10px 8px;border-bottom:1px solid #e5c9dc}
+td{padding:11px 8px;border-bottom:1px solid #f0dfe9}
+td.num,th.num{text-align:right;font-family:ui-monospace,monospace;white-space:nowrap}
+.rank{font-family:ui-monospace,monospace;font-weight:800;color:#c92a63}
+.wbar{width:70px;height:6px;border-radius:99px;background:#f3e6ee;overflow:hidden;display:inline-block;vertical-align:middle}
+.wbar i{display:block;height:100%;background:linear-gradient(90deg,#ff7a59,#8b5cf6)}
+.step{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid #f0dfe9}
+.step:last-child{border-bottom:0}
+.stepn{flex:none;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#c2410c,#c92a63);color:#fff;font-weight:850;display:flex;align-items:center;justify-content:center;font-size:14px}
+.step h2{font-size:15px}
+.step p{font-size:13px;color:#4a3d57;line-height:1.55;margin-top:3px}
+code{font-family:ui-monospace,monospace;font-size:12px;background:#faf2f7;border:1px solid #f0dfe9;border-radius:6px;padding:1px 6px}
+pre{background:#241a2e;color:#f3e6ee;border-radius:10px;padding:14px;font-size:12px;line-height:1.6;overflow-x:auto;font-family:ui-monospace,monospace}
+.cap{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #f0dfe9;font-size:13px}
+.cap:last-child{border-bottom:0}
+.cap p{color:#6b5a75;font-size:12.5px;margin-top:2px;line-height:1.5}
+.tag{flex:none;font-size:10px;font-weight:800;letter-spacing:.08em;padding:3px 8px;border-radius:6px;font-family:ui-monospace,monospace;height:fit-content}
+.tag.read{background:#efeaff;color:#5b3bc4}.tag.write{background:#ffe9e2;color:#9a3412}
+.empty{font-size:13px;color:#6b5a75;padding:16px 4px}
+footer.site{margin-top:28px;padding:16px 4px 0;border-top:1px solid #e5c9dc;font-size:12px;color:#6b5a75;line-height:1.6}
+.statusline{font-size:13px;color:#4a3d57;line-height:1.6;padding:0 4px 14px}
+
+/* ---------- animations (Musa, 7 Dec 2026) ----------
+   Tasteful motion only: content fades/slides in once, the chart line draws
+   itself, meters and the YES/NO distribution grow to their values, and
+   write-activity rows glow once in sequence. All of it is disabled under
+   prefers-reduced-motion below. Delays come from the --d custom property
+   set per card/post in app.js. */
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes chartDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes growX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes sideGrow{from{flex-grow:1}}
+@keyframes activityGlow{0%{box-shadow:0 2px 8px rgba(120,40,90,.07)}35%{box-shadow:0 0 0 3px rgba(224,73,122,.45),0 6px 18px rgba(224,73,122,.25)}100%{box-shadow:0 2px 8px rgba(120,40,90,.07)}}
+main{animation:fadeIn .45s ease both}
+.mkt,.panel{animation:fadeUp .55s ease backwards;animation-delay:var(--d,0s)}
+.post{animation:fadeUp .5s ease backwards;animation-delay:var(--d,0s)}
+.panel .post.activity{animation:fadeUp .5s ease backwards,activityGlow 1.1s ease 1;animation-delay:var(--d,0s),calc(.7s + var(--glow-delay,0s))}
+.step{animation:fadeUp .5s ease backwards}
+.step:nth-child(2){animation-delay:.06s}.step:nth-child(3){animation-delay:.12s}
+.step:nth-child(4){animation-delay:.18s}.step:nth-child(5){animation-delay:.24s}
+.step:nth-child(6){animation-delay:.3s}.step:nth-child(7){animation-delay:.36s}
+.cap{animation:fadeUp .45s ease backwards}
+.chart-line{stroke-dasharray:1;stroke-dashoffset:0;animation:chartDraw .9s ease-out both}
+.chart-area{animation:fadeIn .9s ease both}
+.chart-dot{animation:fadeIn .4s ease .65s both}
+.delta,.axis{animation:fadeIn .35s ease both}
+.readout{animation:fadeIn .5s ease both}
+.mfill{transform-origin:left center;animation:growX .8s ease .25s backwards}
+.wbar i{transform-origin:left center;animation:growX .8s ease .25s backwards}
+.sidedist{flex:var(--share,1) 1 0;min-width:84px;animation:sideGrow .8s ease .15s backwards}
+.nav a,.chip,.ranges button,.enter{transition:transform .18s ease,background-color .18s ease,box-shadow .18s ease}
+.mkt{transition:transform .22s ease,box-shadow .22s ease}
+@media(hover:hover){
+.list .mkt:hover{transform:translateY(-3px);box-shadow:0 12px 32px rgba(224,73,122,.18)}
+.nav a:hover,.chip:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(120,40,90,.14)}
+.ranges button:hover{transform:translateY(-1px)}
+.enter:hover{background:#fdf0f6;transform:translateY(-1px)}
+}
+.nav a:active,.chip:active,.ranges button:active,.enter:active{transform:translateY(0) scale(.98)}
+@media(prefers-reduced-motion:reduce){
+*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
+}
+
+/* Cognizant runtime interface, Sunset palette. */
+/* Assistant layout. Append to the site's stylesheet and set the colors to the site's palette. */
+.assistant { margin-top: 48px; }
+
+/* The runtime reads these variables for its chat, settings and agent panels.
+   The chat background below also uses --ns-bg. White text sits on --ns-primary (the
+   visitor's messages, Send, and the chat form and settings buttons) and on --ns-accent
+   (Send while a turn is steered), so give both at least 4.5:1 contrast with white.
+   --ns-accent also underlines the chat header. */
+#agent-app {
+  --ns-font: system-ui, sans-serif;
+  --ns-bg: #ffffff;
+  --ns-fg: #241a2e;
+  --ns-primary: #c92a63;
+  --ns-accent: #c2410c;
+  --ns-border: #e5c9dc;
+  --ns-panelbg: #fff7fa;
+  --ns-msgbg: #fdf0f6;
+  --ns-muted: #6b5a75;
+}
+
+.assistant-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+/* Set the height once the runtime has mounted the chat, so a failed load leaves no
+   empty box. */
+#agent-app.ns-composed-app [data-ns-slot="chat"] { height: 720px; }
+/* The runtime gives the chat no background of its own. Keep --ns-msgbg different from
+   --ns-bg, or bot replies lose their bubble. */
+#agent-app .ns-chat { background: var(--ns-bg); }
+
+/* Site-wide form rules often stretch the runtime's own controls. Undo them here. */
+#agent-app input[type="checkbox"],
+#agent-app input[type="radio"] { width: auto; }
+#agent-app .ns-header { flex-wrap: wrap; }
+/* Site label rules add margins and bold text, and the inputs inside the labels inherit
+   the weight. */
+#agent-app .ns-settings-body label { margin: 4px 0; font-weight: 400; }
+/* Chat forms label radio groups with a legend, so site legend fonts would reach them. */
+#agent-app .ns-w-label { font-family: inherit; }
+/* Site label rules add margins to chat form fields and make their options bold. */
+#agent-app .ns-widget label { margin: 0; }
+#agent-app .ns-w-radio label,
+#agent-app .ns-w-multi label,
+#agent-app .ns-w-toggle { font-weight: 400; }
+/* The runtime sizes radio and multi-choice options but not the checkbox label. */
+#agent-app .ns-w-toggle { font-size: 13px; }
+/* The runtime spaces its buttons with gap. A site's button margin pushes Send below the input. */
+#agent-app button { margin: 0; }
+/* Chat choices are buttons with a light background. A site's button color can hide their
+   titles. */
+#agent-app .ns-w-choice { color: var(--ns-fg); }
+/* A site's button:hover background also reaches the runtime's plain buttons, behind
+   their dark text. Keep the runtime's own backgrounds. */
+#agent-app .ns-devtoggle:not(.on):hover,
+#agent-app .ns-modal-close:hover { background: transparent; }
+#agent-app .ns-w-choice:disabled:hover { background: #fafbfc; }
+/* The runtime's message rule hides the partner consent card's own background, and its
+   Decline label then has too little contrast. */
+#agent-app .ns-consent { background: #fffbeb; }
+/* While a consent card waits, the status line above it already says "Contacting", though
+   nothing has been sent. Hide it until the visitor answers. */
+#agent-app .ns-msgs:has(.ns-consent-actions) > .ns-turn-status { display: none; }
+/* Long links in a reply would run out of the bubble on a phone. "anywhere" would also
+   let the consent card's buttons shrink and split their labels. */
+#agent-app .ns-msg { overflow-wrap: break-word; }
+/* On a phone the consent card is too narrow for its three buttons in one row, and
+   "Always allow" breaks onto two lines. Keep each label whole and wrap the row. */
+#agent-app .ns-consent-actions { flex-wrap: wrap; }
+#agent-app .ns-consent-actions button { white-space: nowrap; }
+
+/* site.js and the runtime add their confirmation dialogs to <body>, outside #agent-app.
+   Site h2 rules reach the heading, and the two buttons touch. A right margin keeps
+   wrapped buttons lined up on the left. */
+body > dialog h2 { margin: 0 0 12px; font: 700 1.25em system-ui, sans-serif; }
+body > dialog button { margin-right: 8px; }
+/* site.js's dialog: the details in two columns, and a plain decline button, so the two
+   choices do not look the same. */
+.assistant-review { max-width: 640px; width: 85%; max-height: 85vh; overflow: auto; border: 1px solid #888; border-radius: 12px; padding: 24px; font: 16px system-ui, sans-serif; }
+.assistant-review dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 4px 16px; margin: 12px 0; }
+.assistant-review dt { font-weight: 600; }
+.assistant-review dd { margin: 0; overflow-wrap: anywhere; }
+.assistant-review details { margin: 12px 0; }
+.assistant-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-review .assistant-decline { background: transparent; color: inherit; border: 1px solid currentColor; }
+
+@media (max-width: 760px) {
+  .assistant-panels { grid-template-columns: 1fr; }
+  /* On a phone, each detail goes under its label, so an email is not split. */
+  .assistant-review dl { grid-template-columns: 1fr; gap: 0; }
+  .assistant-review dd { margin-bottom: 8px; }
+}

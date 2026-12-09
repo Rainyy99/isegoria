@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "isegoria",
+      "front_man": "market-host",
+      "aliases": [
+        "isegoria",
+        "market-host"
+      ],
+      "url": "isegoria"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

@@ -1,0 +1,6 @@
+node_modules/
+*.ptau
+*.zkey
+*.r1cs
+*.sym
+*.wasm

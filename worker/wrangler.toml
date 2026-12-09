@@ -1,0 +1,17 @@
+name = "isegoria-intake"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Create with: wrangler d1 create isegoria
+# Then:        wrangler d1 execute isegoria --file=schema.sql
+# Fill database_id after creation, before first deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "isegoria"
+database_id = "REPLACE_AFTER_D1_CREATE"
+
+# Secrets (wrangler secret put):
+#   VK_JSON           Groth16 verification key JSON from the vote circuit setup
+#   MEMBERSHIP_ROOT   Poseidon Merkle root of registered agent commitments
+# Until VK_JSON is set, cast_sealed_vote refuses honestly (503) and
+# records nothing.
