@@ -264,7 +264,7 @@ check("agent rules: optimistic democracy GenLayer credit",
   read("isegoria.hocon").includes("inspired by GenLayer's consensus pattern") &&
   JSON.stringify(network).includes("inspired by GenLayer's consensus pattern") &&
   JSON.stringify(network).includes("no GenLayer network dependency"));
-/* ---------- animations (Musa, 7 Dec 2026) ---------- */
+/* ---------- animations (7 Dec 2026) ---------- */
 const css = read("assets/style.css");
 check("anim: reduced-motion respected", css.includes("@media(prefers-reduced-motion:reduce)") &&
   css.includes("animation-delay:0s!important"));

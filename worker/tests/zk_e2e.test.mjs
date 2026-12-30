@@ -71,3 +71,6 @@ r = await post("/api/cast_sealed_vote", { market_id: marketId, side: "YES", proo
 assert.equal(r.status, 409, "double vote refused by nullifier");
 
 console.log("zk e2e: proof verifies, vote filed once, double vote refused");
+
+// snarkjs keeps worker threads alive after proving; exit explicitly.
+process.exit(0);

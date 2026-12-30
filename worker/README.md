@@ -37,7 +37,7 @@ ceremony output.
   verifies through the Worker's verifier, vote files once, double vote
   refused, side-flip refused
 
-## Deploy (needs Musa's Cloudflare account)
+## Deploy (needs a Cloudflare account)
 1. `wrangler d1 create isegoria` → put `database_id` in `wrangler.toml`
 2. `wrangler d1 execute isegoria --file=schema.sql`
 3. `wrangler secret put VK_JSON` (contents of circuit/verification_key.json

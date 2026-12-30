@@ -4,3 +4,5 @@ node_modules/
 *.r1cs
 *.sym
 *.wasm
+worker/circuit/sealed_vote_js/generate_witness.js
+worker/circuit/sealed_vote_js/witness_calculator.js

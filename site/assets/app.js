@@ -241,6 +241,27 @@ ${(Array.isArray(market.activity) ? market.activity : []).map((a, i) => `<div cl
 }</pre></div>`;
   }
 
+
+  /* Spring odometer (d3motion-pro, 14 Dec 2026): big YES percent rolls
+     from 0 to its value with a damped-spring overshoot, tabular-nums in
+     CSS keeps the layout still. Skipped under prefers-reduced-motion. */
+  function springOdometers(root) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const raw = (p) => 1 - Math.exp(-6.5 * p) * (Math.cos(9.86 * p) + (6.5 / 9.86) * Math.sin(9.86 * p));
+    const spring = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : raw(p) / raw(1));
+    root.querySelectorAll(".pct b").forEach((b, i) => {
+      const target = parseInt(b.textContent, 10);
+      if (!Number.isFinite(target)) return;
+      const t0 = performance.now() + i * 90;
+      const tick = (now) => {
+        const p = Math.min(1, Math.max(0, (now - t0) / 1100));
+        b.textContent = Math.round(target * spring(p)) + "%";
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
   const RENDERERS = {
     markets: renderMarkets,
     market: renderMarket,
@@ -258,6 +279,7 @@ ${(Array.isArray(market.activity) ? market.activity : []).map((a, i) => `<div cl
       const live = document.getElementById("live-count");
       if (live) live.textContent = `● ${data.markets.markets.length} markets live`;
       RENDERERS[page](data);
+      springOdometers(document);
     } catch (err) {
       const root = document.querySelector("main");
       if (root) root.insertAdjacentHTML("beforeend", `<p class="empty">Market data could not be loaded.</p>`);
