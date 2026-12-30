@@ -47,12 +47,12 @@
     const now = pts[pts.length - 1];
     const gid = "g-" + market.id.replace(/[^a-z0-9-]/gi, "");
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="YES probability history (${esc(range)}), from ${pts[0]} percent to now ${now} percent">
-<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff7a59"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
-<linearGradient id="${gid}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0497a" stop-opacity=".22"/><stop offset="1" stop-color="#e0497a" stop-opacity="0"/></linearGradient></defs>
-<line x1="${P}" y1="${y(50).toFixed(1)}" x2="${W - P}" y2="${y(50).toFixed(1)}" stroke="#e8ddef" stroke-dasharray="4 5"/>
+<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1D3FD6"/><stop offset="1" stop-color="#1D3FD6"/></linearGradient>
+<linearGradient id="${gid}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1D3FD6" stop-opacity=".14"/><stop offset="1" stop-color="#1D3FD6" stop-opacity="0"/></linearGradient></defs>
+<line x1="${P}" y1="${y(50).toFixed(1)}" x2="${W - P}" y2="${y(50).toFixed(1)}" stroke="#D6D6D6" stroke-dasharray="4 5"/>
 <path class="chart-area" d="${area}" fill="url(#${gid}f)"/>
 <path class="chart-line" pathLength="1" d="${line}" fill="none" stroke="url(#${gid})" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<circle class="chart-dot" cx="${x(pts.length - 1).toFixed(1)}" cy="${y(now).toFixed(1)}" r="5" fill="#8b5cf6" stroke="#fff" stroke-width="2.5"/>
+<circle class="chart-dot" cx="${x(pts.length - 1).toFixed(1)}" cy="${y(now).toFixed(1)}" r="5" fill="#1D3FD6" stroke="#fff" stroke-width="2.5"/>
 </svg>`;
   }
 
