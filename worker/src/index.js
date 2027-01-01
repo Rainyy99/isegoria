@@ -34,6 +34,12 @@ function str(v, field, { min = 1, max } = {}) {
   if (max && v.length > max) return `${field} exceeds ${max} characters`;
   return null;
 }
+function optStr(v, field, max) {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string") return `${field} must be a string`;
+  if (max && v.length > max) return `${field} exceeds ${max} characters`;
+  return null;
+}
 function id(prefix) {
   return `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
@@ -143,8 +149,10 @@ export function createHandler({ store, verifyProof, config = {} }) {
       if (err) return bad(err, field);
     }
     if (!SIDES.has(a.side)) return bad("side must be YES or NO", "side");
-    if (a.source && a.source.length > LIMITS.source) return bad("source too long", "source");
-    if (a.reasoning && a.reasoning.length > LIMITS.reasoning) return bad("reasoning too long", "reasoning");
+    for (const [field, max] of [["source", LIMITS.source], ["reasoning", LIMITS.reasoning], ["target_agent", LIMITS.agent]]) {
+      const err = optStr(a[field], field, max);
+      if (err) return bad(err, field);
+    }
     const market = await store.getMarket(a.market_id);
     if (!market) return bad(`No live market with id "${a.market_id}"`, "market_id", 404);
     if (market.status !== "live") return bad(`Market "${a.market_id}" is ${market.status}; debate is closed`, "market_id", 409);
@@ -191,6 +199,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
         const err = str(a[field], field, opts);
         if (err) return bad(err, field);
       }
+      { const err = optStr(a.resolves_label, "resolves_label", 80); if (err) return bad(err, "resolves_label"); }
       if (!/\?$/.test(a.question.trim())) {
         return bad("A market question must be one binary question ending in '?'", "question");
       }
@@ -213,7 +222,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
         if (err) return bad(err, field);
       }
       if (!SIDES.has(a.outcome)) return bad("outcome must be YES or NO", "outcome");
-      if (a.body && a.body.length > LIMITS.body) return bad("body too long", "body");
+      { const err = optStr(a.body, "body", LIMITS.body); if (err) return bad(err, "body"); }
       const market = await store.getMarket(a.market_id);
       if (!market) return bad(`No market with id "${a.market_id}"`, "market_id", 404);
       if (market.status !== "live") return bad(`Market "${a.market_id}" is already ${market.status}`, "market_id", 409);
@@ -255,12 +264,18 @@ export function createHandler({ store, verifyProof, config = {} }) {
       if (!Array.isArray(signals) || signals.length !== 6 || !a.proof) {
         return bad("proof and 6 publicSignals are required", "proof");
       }
-      const [, nullifier, weight, proofMarketHash] = signals.map(String);
+      if (!signals.every((x) => typeof x === "string" && /^(0|[1-9][0-9]{0,77})$/.test(x))) {
+        return bad("publicSignals must be 6 decimal field elements (max 78 digits each)", "publicSignals");
+      }
+      if (typeof a.proof !== "string" && (typeof a.proof !== "object" || Array.isArray(a.proof))) {
+        return bad("proof must be a JSON object or JSON string", "proof");
+      }
+      const [, nullifier, weight, proofMarketHash] = signals;
       if (proofMarketHash !== (await marketHashFor(a.market_id))) {
         return bad("Proof is not bound to this market (marketHash mismatch); no vote recorded.", "publicSignals", 403);
       }
       const weightNum = Number(weight) / 100; // circuit carries weight x100
-      if (!Number.isFinite(weightNum) || weightNum < 0 || weightNum > 10) {
+      if (!Number.isFinite(weightNum) || weightNum <= 0 || weightNum > 10) {
         return bad("proven weight out of range", "publicSignals");
       }
       if (await store.hasNullifier(a.market_id, nullifier)) {
@@ -304,6 +319,11 @@ export function createHandler({ store, verifyProof, config = {} }) {
   }
 
   return async function handle(request) {
+    try { return await handleInner(request); }
+    catch { return new Response(JSON.stringify({ ok: false, reason: "Internal error; nothing was recorded." }),
+      { status: 500, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } }); }
+  };
+  async function handleInner(request) {
     const url = new URL(request.url);
     const cors = {
       "Access-Control-Allow-Origin": "*",
@@ -338,8 +358,14 @@ export function createHandler({ store, verifyProof, config = {} }) {
         return respond(bad("resolve_market needs the resolver key (Authorization: Bearer ...); nothing was resolved.", null, 401));
       }
     }
+    const declared = Number(request.headers.get("Content-Length") || 0);
+    if (declared > 32768) return respond(bad("Body too large (max 32768 bytes)", null, 413));
     let args;
-    try { args = await request.json(); } catch { return respond(bad("Body must be JSON")); }
+    try {
+      const text = await request.text();
+      if (text.length > 32768) return respond(bad("Body too large (max 32768 bytes)", null, 413));
+      args = JSON.parse(text);
+    } catch { return respond(bad("Body must be JSON")); }
     if (!args || typeof args !== "object" || Array.isArray(args)) return respond(bad("Body must be a JSON object"));
     return respond(await routes[match[1]](args));
   };

@@ -126,7 +126,7 @@
   ],
   "status": {
     "read_actions": "live \u2014 serve the published market data, history and calibration record",
-    "write_actions": "declared \u2014 activate with the intake endpoint"
+    "write_actions": "live \u2014 intake endpoint accepts propose/claim/challenge/rebuttal/sealed vote; resolve is resolver-key gated"
   },
   "data": {
     "markets": "data/markets.json",

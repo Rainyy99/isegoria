@@ -180,3 +180,32 @@ console.log("intake tests: all pass");
   assert.equal(q.json.sealed_vote_configured, true);
   console.log("resolve/challenge-validation tests: all pass");
 }
+
+// audit 2 Jan: wrong-typed optional fields -> 400 (was 500), weight 0 refused,
+// oversized/non-numeric signals and oversized body refused
+{
+  const h = createHandler({ store: new MemoryStore(), verifyProof: async () => true,
+    config: { ratePerMinute: 100 } });
+  const P = async (path, body) => { const res = await h(new Request(`http://intake${path}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) }));
+    return { status: res.status, json: await res.json() }; };
+  let q = await P("/api/propose_market", { agent: "t1", question: "Will types be checked?", category: "Test", resolution_source: "Test", resolves_label: { x: 1 } });
+  assert.equal(q.status, 400, "object resolves_label -> 400 not 500");
+  q = await P("/api/propose_market", { agent: "t1", question: "Will types be checked?", category: "Test", resolution_source: "Test" });
+  const mid = q.json.market.id;
+  await P("/api/submit_claim", { agent: "t1", market_id: mid, side: "YES", body: "A claim long enough to file here." });
+  q = await P("/api/post_rebuttal", { agent: "t2", market_id: mid, side: "NO", body: "Rebuttal with numeric target agent.", target_agent: 123 });
+  assert.equal(q.status, 400, "numeric target_agent -> 400 not 500");
+  q = await P("/api/submit_claim", { agent: "t3", market_id: mid, side: "NO", body: "Claim with numeric source field here.", source: 42 });
+  assert.equal(q.status, 400, "numeric source -> 400");
+  const mh = await marketHashFor(mid);
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["1", "2", "0", mh, "1", "3"] });
+  assert.equal(q.status, 400, "zero weight vote refused");
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["1", "2", "150", mh, "1", "9".repeat(500)] });
+  assert.equal(q.status, 400, "oversized signal refused");
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["1", "2", "150", mh, "1", "abc"] });
+  assert.equal(q.status, 400, "non-numeric signal refused");
+  q = await P("/api/propose_market", JSON.stringify({ agent: "t9", question: "Will big bodies fail?", category: "Test", resolution_source: "x".repeat(40000) }));
+  assert.equal(q.status, 413, "oversized body refused");
+  console.log("audit type/weight/signals tests: all pass");
+}
