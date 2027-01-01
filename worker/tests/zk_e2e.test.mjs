@@ -6,7 +6,7 @@ import assert from "node:assert";
 import { readFile } from "node:fs/promises";
 import { buildPoseidon } from "circomlibjs";
 import * as snarkjs from "snarkjs";
-import { createHandler, MemoryStore, makeGroth16Verifier } from "../src/index.js";
+import { createHandler, MemoryStore, makeGroth16Verifier, marketHashFor } from "../src/index.js";
 
 const poseidon = await buildPoseidon();
 const F = poseidon.F;
@@ -32,7 +32,16 @@ while (level.length > 1) {
   idx = Math.floor(idx / 2);
 }
 const root = level[0];
-const marketHash = 987654321n;
+// Market must exist first: the proof is bound to its marketHash.
+const store = new MemoryStore();
+const vkEarly = await readFile(new URL("../circuit/verification_key.json", import.meta.url), "utf8");
+const preHandle = createHandler({ store, verifyProof: null });
+const preRes = await preHandle(new Request("http://intake/api/propose_market", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ agent: "zk-tester", question: "Will the sealed vote verify?", category: "Test", resolution_source: "This test" }),
+}));
+const marketId = (await preRes.json()).market.id;
+const marketHash = BigInt(await marketHashFor(marketId));
 
 const input = {
   secret: secret.toString(), weight: weight.toString(),
@@ -48,23 +57,20 @@ assert.equal(publicSignals[0], root.toString(), "root signal matches tree");
 assert.equal(publicSignals[2], "150", "weight signal");
 assert.equal(publicSignals[4], "1", "side signal");
 
-const vk = await readFile(new URL("../circuit/verification_key.json", import.meta.url), "utf8");
+const vk = vkEarly;
 const verifyProof = await makeGroth16Verifier({ VK_JSON: vk, MEMBERSHIP_ROOT: root.toString() });
 assert.equal(await verifyProof(proof, publicSignals, { side: "YES" }), true);
 assert.equal(await verifyProof(proof, publicSignals, { side: "NO" }), false, "side flip refused");
 
 // File it through intake; second cast with same nullifier refused.
-const store = new MemoryStore();
-const handle = createHandler({ store, verifyProof });
+const handle = createHandler({ store, verifyProof, config: { vkMode: "dev" } });
 const post = async (path, body) => {
   const res = await handle(new Request(`http://intake${path}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }));
   return { status: res.status, json: await res.json() };
 };
-let r = await post("/api/propose_market", { agent: "zk-tester", question: "Will the sealed vote verify?", category: "Test", resolution_source: "This test" });
-const marketId = r.json.market.id;
-r = await post("/api/cast_sealed_vote", { market_id: marketId, side: "YES", proof: JSON.stringify(proof), publicSignals });
+let r = await post("/api/cast_sealed_vote", { market_id: marketId, side: "YES", proof: JSON.stringify(proof), publicSignals });
 assert.equal(r.status, 201);
 assert.equal(r.json.weight, 1.5);
 r = await post("/api/cast_sealed_vote", { market_id: marketId, side: "YES", proof: JSON.stringify(proof), publicSignals });

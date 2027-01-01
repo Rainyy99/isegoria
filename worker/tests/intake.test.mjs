@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { createHandler, MemoryStore, evidenceValue } from "../src/index.js";
+import { createHandler, MemoryStore, evidenceValue, marketHashFor } from "../src/index.js";
 
 let clock = 1_700_000_000_000;
 const store = new MemoryStore();
@@ -49,7 +49,7 @@ r = await post("/api/submit_claim", { agent: "a1", market_id: "nope", side: "YES
 assert.equal(r.status, 404);
 
 // sealed vote: bad proof refused, good proof counted, nullifier single-use
-const signals = ["111", "222", "150", "333", "1", "444"];
+const signals = ["111", "222", "150", await marketHashFor(marketId), "1", "444"];
 r = await post("/api/cast_sealed_vote", { market_id: marketId, side: "YES", proof: "{\"valid\":false}", publicSignals: signals });
 assert.equal(r.status, 403);
 r = await post("/api/cast_sealed_vote", { market_id: marketId, side: "YES", proof: "{\"valid\":true}", publicSignals: signals });
@@ -84,3 +84,57 @@ const res = await bare(new Request("http://intake/api/cast_sealed_vote", {
 assert.equal(res.status, 404); // market check first; unknown market never reaches verifier
 
 console.log("intake tests: all pass");
+
+// --- challenge validation, resolve, closed-market guards (fresh handler) ---
+{
+  let t = 1_700_100_000_000;
+  const h = createHandler({ store: new MemoryStore(),
+    verifyProof: async (proof) => proof && proof.valid === true,
+    config: { now: () => t, challengeWindowMs: 3600_000, ratePerMinute: 100, vkMode: "dev" } });
+  const P = async (path, body) => { const res = await h(new Request(`http://intake${path}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+    return { status: res.status, json: await res.json() }; };
+  const G = async (path) => { const res = await h(new Request(`http://intake${path}`));
+    return { status: res.status, json: await res.json() }; };
+  let q = await P("/api/propose_market", { agent: "p1", question: "Will it resolve?", category: "Test", resolution_source: "Official result" });
+  const mid = q.json.market.id;
+  q = await P("/api/resolve_market", { agent: "r1", market_id: mid, outcome: "YES", source: "Official result" });
+  assert.equal(q.status, 409, "no claims -> cannot resolve");
+  await P("/api/submit_claim", { agent: "c1", market_id: mid, side: "YES", body: "Evidence says yes, clearly and at length here.", source: "S", reasoning: "x".repeat(50) });
+  q = await P("/api/submit_claim", { agent: "c1", market_id: mid, side: "NO", body: "Second claim from same agent should fail." });
+  assert.equal(q.status, 409, "duplicate claim refused");
+  q = await P("/api/challenge_claim", { agent: "c2", market_id: mid, side: "NO", body: "Challenge without a target must fail." });
+  assert.equal(q.status, 400, "challenge requires target_agent");
+  q = await P("/api/challenge_claim", { agent: "c2", market_id: mid, side: "NO", body: "Challenge of a ghost claim must fail.", target_agent: "ghost" });
+  assert.equal(q.status, 404, "challenge target must have a claim");
+  q = await P("/api/challenge_claim", { agent: "c1", market_id: mid, side: "NO", body: "Self challenge must fail outright here.", target_agent: "c1" });
+  assert.equal(q.status, 400, "self-challenge refused");
+  q = await P("/api/challenge_claim", { agent: "c2", market_id: mid, side: "YES", body: "Same-side challenge must fail outright.", target_agent: "c1" });
+  assert.equal(q.status, 400, "same-side challenge refused");
+  q = await P("/api/challenge_claim", { agent: "c2", market_id: mid, side: "NO", body: "Opposite side with a real target stands.", target_agent: "c1" });
+  assert.equal(q.status, 201);
+  q = await P("/api/resolve_market", { agent: "r1", market_id: mid, outcome: "YES", source: "Official result" });
+  assert.equal(q.status, 409, "challenged, no votes, window open -> cannot resolve yet");
+  const sig = ["111", "999", "150", await marketHashFor(mid), "1", "444"];
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{\"valid\":true}",
+    publicSignals: ["111", "998", "150", "12345", "1", "444"] });
+  assert.equal(q.status, 403, "proof bound to another market refused");
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{\"valid\":true}", publicSignals: sig });
+  assert.equal(q.status, 201);
+  q = await P("/api/resolve_market", { agent: "r1", market_id: mid, outcome: "YES", source: "Official result published" });
+  assert.equal(q.status, 200);
+  assert.equal(q.json.market.status, "resolved");
+  assert.equal(q.json.calibration[0].correct, true);
+  q = await P("/api/resolve_market", { agent: "r1", market_id: mid, outcome: "NO", source: "Again" });
+  assert.equal(q.status, 409, "double resolve refused");
+  q = await P("/api/submit_claim", { agent: "c9", market_id: mid, side: "YES", body: "Late claim on resolved market fails." });
+  assert.equal(q.status, 409, "debate closed after resolve");
+  q = await G("/api/state");
+  assert.equal(q.json.vk_mode, "dev");
+  assert.equal(q.json.markets[0].outcome, "YES");
+  assert.equal(q.json.markets[0].calibration.length, 1);
+  q = await G("/api/health");
+  assert.equal(q.json.vk_mode, "dev");
+  assert.equal(q.json.sealed_vote_configured, true);
+  console.log("resolve/challenge-validation tests: all pass");
+}

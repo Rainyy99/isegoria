@@ -8,7 +8,12 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "isegoria"
-database_id = "REPLACE_AFTER_D1_CREATE"
+database_id = "b2aa7e36-f19b-42ae-8f1a-16df97accc66"
+
+[vars]
+# Live deployment runs the DEV trusted setup, labelled honestly.
+# Set to "production" only after a multi-party ceremony.
+VK_MODE = "dev"
 
 # Secrets (wrangler secret put):
 #   VK_JSON           Groth16 verification key JSON from the vote circuit setup

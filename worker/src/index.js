@@ -38,6 +38,18 @@ function id(prefix) {
   return `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
+// Deterministic field element binding a sealed-vote proof to one market.
+// Without this check a prover could reuse one membership secret with a
+// fresh self-chosen marketHash (hence a fresh nullifier) and vote many
+// times on the same market.
+export async function marketHashFor(marketId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`isegoria:${marketId}`));
+  const bytes = new Uint8Array(digest).slice(0, 31); // < BN254 scalar prime
+  let n = 0n;
+  for (const b of bytes) n = (n << 8n) | BigInt(b);
+  return n.toString();
+}
+
 // ---------------------------------------------------------------- stores
 export class MemoryStore {
   constructor() {
@@ -47,6 +59,7 @@ export class MemoryStore {
     this.rates = new Map();
   }
   async putMarket(m) { this.markets.set(m.id, m); }
+  async updateMarket(m) { this.markets.set(m.id, { ...this.markets.get(m.id), ...m }); }
   async getMarket(id_) { return this.markets.get(id_) || null; }
   async listMarkets() { return [...this.markets.values()]; }
   async putPost(p) { this.posts.push(p); }
@@ -73,6 +86,11 @@ export class D1Store {
   }
   async getMarket(id_) {
     return this.db.prepare("SELECT * FROM markets WHERE id=?").bind(id_).first();
+  }
+  async updateMarket(m) {
+    await this.db.prepare(
+      "UPDATE markets SET status=?,outcome=?,resolved_at=?,resolved_by=?,resolution_evidence=? WHERE id=?"
+    ).bind(m.status, m.outcome || "", m.resolved_at || 0, m.resolved_by || "", m.resolution_evidence || "", m.id).run();
   }
   async listMarkets() {
     const r = await this.db.prepare("SELECT * FROM markets ORDER BY created_at").all();
@@ -129,6 +147,30 @@ export function createHandler({ store, verifyProof, config = {} }) {
     if (a.reasoning && a.reasoning.length > LIMITS.reasoning) return bad("reasoning too long", "reasoning");
     const market = await store.getMarket(a.market_id);
     if (!market) return bad(`No live market with id "${a.market_id}"`, "market_id", 404);
+    if (market.status !== "live") return bad(`Market "${a.market_id}" is ${market.status}; debate is closed`, "market_id", 409);
+    const existing = await store.listPosts(a.market_id);
+    const agent = a.agent.trim();
+    if (kind === "CLAIM" && existing.some((p) => p.kind === "CLAIM" && p.agent === agent)) {
+      return bad(`Agent "${agent}" already has a claim on this market`, "agent", 409);
+    }
+    if (kind === "CHALLENGE") {
+      const targetErr = str(a.target_agent, "target_agent", { max: LIMITS.agent });
+      if (targetErr) return bad("challenge_claim requires target_agent naming the claim being challenged", "target_agent");
+      if (a.target_agent.trim() === agent) return bad("An agent cannot challenge its own claim", "target_agent");
+      const targetClaims = existing.filter((p) => p.kind === "CLAIM" && p.agent === a.target_agent.trim());
+      if (targetClaims.length === 0) {
+        return bad(`No claim by "${a.target_agent.trim()}" exists on this market to challenge`, "target_agent", 404);
+      }
+      if (!targetClaims.some((p) => p.side !== a.side)) {
+        return bad("A challenge must take the opposite side of the claim it targets", "side");
+      }
+    }
+    if (kind === "REBUTTAL" && a.target_agent) {
+      if (a.target_agent.trim() === agent) return bad("A rebuttal cannot target its own author", "target_agent");
+      if (!existing.some((p) => p.agent === a.target_agent.trim())) {
+        return bad(`No post by "${a.target_agent.trim()}" exists on this market to rebut`, "target_agent", 404);
+      }
+    }
     const post = {
       id: id("post"), market_id: a.market_id, kind, agent: a.agent.trim(), side: a.side,
       body: a.body.trim(), source: a.source || "", reasoning: a.reasoning || "",
@@ -164,12 +206,47 @@ export function createHandler({ store, verifyProof, config = {} }) {
     challenge_claim: (a) => debatePost("CHALLENGE", a),
     post_rebuttal: (a) => debatePost("REBUTTAL", a),
 
+    async resolve_market(a) {
+      for (const [field, opts] of [["agent", { max: LIMITS.agent }], ["market_id", { max: 80 }],
+                                   ["source", { min: 3, max: LIMITS.source }]]) {
+        const err = str(a[field], field, opts);
+        if (err) return bad(err, field);
+      }
+      if (!SIDES.has(a.outcome)) return bad("outcome must be YES or NO", "outcome");
+      if (a.body && a.body.length > LIMITS.body) return bad("body too long", "body");
+      const market = await store.getMarket(a.market_id);
+      if (!market) return bad(`No market with id "${a.market_id}"`, "market_id", 404);
+      if (market.status !== "live") return bad(`Market "${a.market_id}" is already ${market.status}`, "market_id", 409);
+      const posts = await store.listPosts(a.market_id);
+      const claims = posts.filter((p) => p.kind === "CLAIM");
+      if (claims.length === 0) return bad("A market with no claims cannot be resolved", "market_id", 409);
+      const challenged = posts.some((p) => p.kind === "CHALLENGE");
+      if (challenged) {
+        const votes = await store.listVotes(a.market_id);
+        const windowsOpen = claims.some((p) => p.standing_until > now());
+        if (votes.length === 0 && windowsOpen) {
+          return bad("Challenged market cannot resolve yet: sealed voting has no votes and the challenge window is still open", "market_id", 409);
+        }
+      }
+      const resolved = {
+        ...market, status: "resolved", outcome: a.outcome, resolved_at: now(),
+        resolved_by: a.agent.trim(), resolution_evidence: a.source.trim(),
+      };
+      await store.updateMarket(resolved);
+      const calibration = claims.map((p) => ({
+        agent: p.agent, side: p.side, correct: p.side === a.outcome,
+        evidence: p.evidence, delta: p.side === a.outcome ? p.evidence : -p.evidence,
+      }));
+      return ok({ action: "resolve_market", market: resolved, calibration }, 200);
+    },
+
     async cast_sealed_vote(a) {
       const err = str(a.market_id, "market_id", { max: 80 });
       if (err) return bad(err, "market_id");
       if (!SIDES.has(a.side)) return bad("side must be YES or NO", "side");
       const market = await store.getMarket(a.market_id);
       if (!market) return bad(`No live market with id "${a.market_id}"`, "market_id", 404);
+      if (market.status !== "live") return bad(`Market "${a.market_id}" is ${market.status}; voting is closed`, "market_id", 409);
       if (!verifyProof) {
         return bad("Sealed-vote verification is not configured on this deployment; no vote recorded.", "proof", 503);
       }
@@ -178,7 +255,10 @@ export function createHandler({ store, verifyProof, config = {} }) {
       if (!Array.isArray(signals) || signals.length !== 6 || !a.proof) {
         return bad("proof and 6 publicSignals are required", "proof");
       }
-      const [, nullifier, weight] = signals.map(String);
+      const [, nullifier, weight, proofMarketHash] = signals.map(String);
+      if (proofMarketHash !== (await marketHashFor(a.market_id))) {
+        return bad("Proof is not bound to this market (marketHash mismatch); no vote recorded.", "publicSignals", 403);
+      }
       const weightNum = Number(weight) / 100; // circuit carries weight x100
       if (!Number.isFinite(weightNum) || weightNum < 0 || weightNum > 10) {
         return bad("proven weight out of range", "publicSignals");
@@ -207,14 +287,20 @@ export function createHandler({ store, verifyProof, config = {} }) {
       markets.push({
         ...m,
         debate: posts,
+        calibration: m.status === "resolved"
+          ? posts.filter((p) => p.kind === "CLAIM").map((p) => ({
+              agent: p.agent, side: p.side, correct: p.side === m.outcome,
+              evidence: p.evidence, delta: p.side === m.outcome ? p.evidence : -p.evidence,
+            }))
+          : [],
         standingClaims: posts.filter(
           (p) => p.kind === "CLAIM" && p.standing_until <= now() && !challenged.has(p.agent)
         ).map((p) => p.id),
         voteTally: { yesWeight: yesW, noWeight: noW, votes: votes.length,
-                     yesPercent: yesW + noW > 0 ? Math.round((100 * yesW) / (yesW + noW)) : 50 },
+                     yesPercent: yesW + noW > 0 ? Math.round((100 * yesW) / (yesW + noW)) : null },
       });
     }
-    return ok({ markets });
+    return ok({ markets, vk_mode: config.vkMode || "unconfigured" });
   }
 
   return async function handle(request) {
@@ -228,7 +314,10 @@ export function createHandler({ store, verifyProof, config = {} }) {
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...cors } });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method === "GET" && url.pathname === "/api/state") return respond(await state());
-    if (request.method === "GET" && url.pathname === "/api/health") return respond(ok({ service: "isegoria-intake" }));
+    if (request.method === "GET" && url.pathname === "/api/health") {
+      return respond(ok({ service: "isegoria-intake", vk_mode: config.vkMode || "unconfigured",
+                          sealed_vote_configured: Boolean(verifyProof) }));
+    }
     const match = url.pathname.match(/^\/api\/([a-z_]+)$/);
     if (request.method !== "POST" || !match || !routes[match[1]]) {
       return respond(bad("Unknown route", null, 404));
@@ -245,19 +334,39 @@ export function createHandler({ store, verifyProof, config = {} }) {
   };
 }
 
-// Groth16 verification via snarkjs, keyed by the deployed verification key.
-// Returns null (votes honestly refused) until VK_JSON is configured.
+// Groth16 BN254 verification via @noble/curves pairing (pure JS).
+// snarkjs/ffjavascript does not run on Cloudflare Workers (WASM threads),
+// which took the whole intake down with error 1101 on 2 Jan 2027; noble
+// verifies the same proof in ~124ms locally. Returns null (votes honestly
+// refused) until VK_JSON is configured.
 export async function makeGroth16Verifier(env) {
   if (!env.VK_JSON) return null;
   const vk = JSON.parse(env.VK_JSON);
-  const { groth16 } = await import("snarkjs");
+  const { bn254 } = await import("@noble/curves/bn254.js");
   const expectedRoot = env.MEMBERSHIP_ROOT || null;
+  const G1 = (a) => bn254.G1.Point.fromAffine({ x: BigInt(a[0]), y: BigInt(a[1]) });
+  const G2 = (a) => bn254.G2.Point.fromAffine({
+    x: { c0: BigInt(a[0][0]), c1: BigInt(a[0][1]) },
+    y: { c0: BigInt(a[1][0]), c1: BigInt(a[1][1]) },
+  });
+  const alpha = G1(vk.vk_alpha_1), beta = G2(vk.vk_beta_2);
+  const gamma = G2(vk.vk_gamma_2), delta = G2(vk.vk_delta_2);
+  const IC = vk.IC.map(G1);
   return async (proof, publicSignals, args) => {
     if (expectedRoot && String(publicSignals[0]) !== String(expectedRoot)) return false;
     const sideBit = args.side === "YES" ? "1" : "0";
     if (String(publicSignals[4]) !== sideBit) return false;
     try {
-      return await groth16.verify(vk, publicSignals.map(String), proof);
+      if (publicSignals.length + 1 !== IC.length) return false;
+      let vkx = IC[0];
+      publicSignals.forEach((sig, i) => { vkx = vkx.add(IC[i + 1].multiply(BigInt(sig))); });
+      const res = bn254.pairingBatch([
+        { g1: G1(proof.pi_a).negate(), g2: G2(proof.pi_b) },
+        { g1: alpha, g2: beta },
+        { g1: vkx, g2: gamma },
+        { g1: G1(proof.pi_c), g2: delta },
+      ]);
+      return bn254.fields.Fp12.eql(res, bn254.fields.Fp12.ONE);
     } catch {
       return false;
     }
@@ -267,7 +376,8 @@ export async function makeGroth16Verifier(env) {
 export default {
   async fetch(request, env) {
     const store = env.DB ? new D1Store(env.DB) : new MemoryStore();
-    const verifyProof = await makeGroth16Verifier(env);
-    return createHandler({ store, verifyProof })(request);
+    let verifyProof = null;
+    try { verifyProof = await makeGroth16Verifier(env); } catch { verifyProof = null; }
+    return createHandler({ store, verifyProof, config: { vkMode: env.VK_MODE || (env.VK_JSON ? "configured" : "unconfigured") } })(request);
   },
 };

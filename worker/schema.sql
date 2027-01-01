@@ -7,7 +7,11 @@ CREATE TABLE IF NOT EXISTS markets (
   resolves_label TEXT DEFAULT '',
   proposed_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'live'
+  status TEXT NOT NULL DEFAULT 'live',
+  outcome TEXT DEFAULT '',
+  resolved_at INTEGER DEFAULT 0,
+  resolved_by TEXT DEFAULT '',
+  resolution_evidence TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS posts (
   id TEXT PRIMARY KEY,
