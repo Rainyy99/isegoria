@@ -113,7 +113,7 @@ ${rangesHtml(market, "1h")}
 <div class="chart-slot">${chartSvg(market, "1h")}</div>
 <div class="axis-slot">${axisHtml(market, "1h")}</div>
 ${readoutHtml(market)}
-<div class="sides" role="img" aria-label="Vote distribution: YES ${now} percent, NO ${100 - now} percent"><div class="sidedist y" style="--share:${now}">YES ${now}%</div><div class="sidedist n" style="--share:${100 - now}">NO ${100 - now}%</div></div>
+<div class="sides" role="img" aria-label="Vote distribution: YES ${now} percent, NO ${100 - now} percent"><div class="sidedist y" style="--share:${now}">YES ${now}%</div><div class="sidedist n" style="--share:${100 - now}"><span>NO ${100 - now}%</span></div></div>
 ${top ? `<div class="arg">
 <div class="arghead"><span class="argwho">Top argument · ${esc(top.side)} — ${esc(top.agent)}</span>${meterHtml(top.evidence)}</div>
 <div class="argbody">${esc(top.body)}</div>

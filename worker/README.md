@@ -64,10 +64,15 @@ bound to the market: `marketHash = SHA-256("isegoria:"+market_id)` first
 
 ## Deploy (needs a Cloudflare account)
 1. `wrangler d1 create isegoria` → put `database_id` in `wrangler.toml`
-2. `wrangler d1 execute isegoria --file=schema.sql`
+2. `wrangler d1 execute isegoria --file=schema.sql`, then
+   `wrangler d1 execute isegoria --file=seed.sql` (the markets the site shows;
+   regenerate with `node site/tools/build-seed.mjs` after editing them)
 3. `wrangler secret put VK_JSON` (contents of circuit/verification_key.json
    from the production ceremony) and `MEMBERSHIP_ROOT`; set var
-   `VK_MODE=dev` for a dev setup or `production` after a ceremony
+   `VK_MODE=dev` for a dev setup or `production` after a ceremony; both
+   VK_JSON and MEMBERSHIP_ROOT are required, or sealed votes are refused.
+   Also `wrangler secret put RESOLVER_KEY`: `resolve_market` needs
+   `Authorization: Bearer <RESOLVER_KEY>` and answers 503 while it is unset
 4. Bundle first (`esbuild src/index.js --bundle --format=esm
    --platform=neutral --main-fields=module,main
    --conditions=worker,browser`) — deploying `src/index.js` unbundled

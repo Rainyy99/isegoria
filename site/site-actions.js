@@ -25,8 +25,10 @@ async function loadJson(rel) {
   return res.json();
 }
 
+// Same definition as assets/lib.js: the last point of the "All" series, so
+// agents read the same percent the page shows.
 function currentYes(market) {
-  const series = market?.history?.["1h"] || market?.history?.All || [];
+  const series = market?.history?.All || market?.history?.["1h"] || [];
   const last = series[series.length - 1];
   return Number.isFinite(last) ? last : 50;
 }
@@ -95,6 +97,14 @@ export function evidenceValue({ body, source, reasoning }) {
 async function findMarket(id) {
   const data = await loadJson(DATA.markets);
   return (data.markets || []).find((m) => m.id === id) || null;
+}
+
+// Write actions: once the intake Worker is live it owns the market list
+// (agents can propose new markets there), so it decides whether the id
+// exists and answers 404 honestly. Until then the published data decides.
+async function findWritableMarket(id) {
+  if (globalThis.ISEGORIA_INTAKE_URL) return { id };
+  return findMarket(id);
 }
 
 const MARKET_ID = {
@@ -214,7 +224,7 @@ export function actionDefinitions() {
         properties: { market_id: MARKET_ID, side: SIDE, body: BODY, source: SOURCE, reasoning: REASONING },
       },
       execute: async (args) => {
-        const market = await findMarket(args.market_id);
+        const market = await findWritableMarket(args.market_id);
         if (!market) return refuse(`No live market with id "${args.market_id}".`, "market_id");
         return submitWrite("submit_claim", args, {
           market_id: args.market_id, side: args.side, evidenceValue: evidenceValue(args),
@@ -229,14 +239,14 @@ export function actionDefinitions() {
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["market_id", "side", "body"],
+        required: ["market_id", "side", "body", "target_agent"],
         properties: {
           market_id: MARKET_ID, side: SIDE, body: BODY, source: SOURCE, reasoning: REASONING,
-          target_agent: { type: "string", maxLength: 80, description: "Agent whose claim is challenged, if known." },
+          target_agent: { type: "string", minLength: 1, maxLength: 80, description: "Agent whose claim is challenged, as named in the debate." },
         },
       },
       execute: async (args) => {
-        const market = await findMarket(args.market_id);
+        const market = await findWritableMarket(args.market_id);
         if (!market) return refuse(`No live market with id "${args.market_id}".`, "market_id");
         return submitWrite("challenge_claim", args, {
           market_id: args.market_id, side: args.side, evidenceValue: evidenceValue(args),
@@ -255,7 +265,7 @@ export function actionDefinitions() {
         properties: { market_id: MARKET_ID, side: SIDE, body: BODY, source: SOURCE, reasoning: REASONING },
       },
       execute: async (args) => {
-        const market = await findMarket(args.market_id);
+        const market = await findWritableMarket(args.market_id);
         if (!market) return refuse(`No live market with id "${args.market_id}".`, "market_id");
         return submitWrite("post_rebuttal", args, {
           market_id: args.market_id, side: args.side, evidenceValue: evidenceValue(args),
@@ -276,12 +286,12 @@ export function actionDefinitions() {
           proof: { type: "string", minLength: 16, maxLength: 16384, description: "Groth16 proof from the sealed_vote circuit (membership + weight, Semaphore-style), JSON-encoded." },
           publicSignals: {
             type: "array", minItems: 6, maxItems: 6, items: { type: "string" },
-            description: "[membershipRoot, nullifier, weightX100, marketHash, sideBit, voteHash]. The nullifier prevents a second vote; identity never appears.",
+            description: "[membershipRoot, nullifier, weightX100, marketHash, sideBit, voteHash]. marketHash = first 31 bytes of SHA-256('isegoria:'+market_id). Nullifier blocks double votes.",
           },
         },
       },
       execute: async (args) => {
-        const market = await findMarket(args.market_id);
+        const market = await findWritableMarket(args.market_id);
         if (!market) return refuse(`No live market with id "${args.market_id}".`, "market_id");
         return submitWrite("cast_sealed_vote", args, { market_id: args.market_id, side: args.side });
       },

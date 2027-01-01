@@ -9,9 +9,13 @@ import * as snarkjs from "snarkjs";
 import { marketHashFor } from "../src/index.js";
 
 const BASE = process.argv[2] || "https://isegoria-intake.rainyy.workers.dev";
+// resolve_market needs the deployment's RESOLVER_KEY:
+//   ISEGORIA_RESOLVER_KEY=... node tests/live_e2e.mjs
+const RESOLVER_KEY = process.env.ISEGORIA_RESOLVER_KEY || "";
 const post = async (path, body) => {
+  const auth = path === "/api/resolve_market" && RESOLVER_KEY ? { Authorization: `Bearer ${RESOLVER_KEY}` } : {};
   const res = await fetch(BASE + path, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json", ...auth },
     body: JSON.stringify(body),
   });
   return { status: res.status, json: await res.json() };

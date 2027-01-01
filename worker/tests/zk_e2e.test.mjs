@@ -62,6 +62,17 @@ const verifyProof = await makeGroth16Verifier({ VK_JSON: vk, MEMBERSHIP_ROOT: ro
 assert.equal(await verifyProof(proof, publicSignals, { side: "YES" }), true);
 assert.equal(await verifyProof(proof, publicSignals, { side: "NO" }), false, "side flip refused");
 
+// A NO vote (sideBit 0) must verify too. noble's multiply() rejects the
+// scalar 0, so a verifier built on it refused every NO vote.
+const noVote = await snarkjs.groth16.fullProve(
+  { ...input, sideBit: "0" },
+  new URL("../circuit/sealed_vote_js/sealed_vote.wasm", import.meta.url).pathname,
+  new URL("../circuit/sealed_vote_final.zkey", import.meta.url).pathname,
+);
+assert.equal(noVote.publicSignals[4], "0", "NO side signal");
+assert.equal(await verifyProof(noVote.proof, noVote.publicSignals, { side: "NO" }), true, "NO vote verifies");
+assert.equal(await verifyProof(noVote.proof, noVote.publicSignals, { side: "YES" }), false, "NO vote flip refused");
+
 // File it through intake; second cast with same nullifier refused.
 const handle = createHandler({ store, verifyProof, config: { vkMode: "dev" } });
 const post = async (path, body) => {
@@ -76,7 +87,7 @@ assert.equal(r.json.weight, 1.5);
 r = await post("/api/cast_sealed_vote", { market_id: marketId, side: "YES", proof: JSON.stringify(proof), publicSignals });
 assert.equal(r.status, 409, "double vote refused by nullifier");
 
-console.log("zk e2e: proof verifies, vote filed once, double vote refused");
+console.log("zk e2e: YES and NO proofs verify, vote filed once, double vote refused");
 
 // snarkjs keeps worker threads alive after proving; exit explicitly.
 process.exit(0);

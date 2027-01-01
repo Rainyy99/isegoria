@@ -308,7 +308,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
     const cors = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
     };
     const respond = ({ status, body }) =>
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...cors } });
@@ -327,6 +327,17 @@ export function createHandler({ store, verifyProof, config = {} }) {
     if ((await store.rate(ip, minute)) > ratePerMinute) {
       return respond(bad("Rate limit exceeded; slow down.", null, 429));
     }
+    if (match[1] === "resolve_market" && config.requireResolverKey) {
+      // Resolution settles every claim's calibration, so it is not open to any
+      // caller: only the holder of RESOLVER_KEY (the resolver agent that reads
+      // the declared source) may resolve.
+      if (!config.resolverKey) {
+        return respond(bad("Resolution is not configured on this deployment (RESOLVER_KEY unset); nothing was resolved.", null, 503));
+      }
+      if (request.headers.get("Authorization") !== `Bearer ${config.resolverKey}`) {
+        return respond(bad("resolve_market needs the resolver key (Authorization: Bearer ...); nothing was resolved.", null, 401));
+      }
+    }
     let args;
     try { args = await request.json(); } catch { return respond(bad("Body must be JSON")); }
     if (!args || typeof args !== "object" || Array.isArray(args)) return respond(bad("Body must be a JSON object"));
@@ -338,12 +349,14 @@ export function createHandler({ store, verifyProof, config = {} }) {
 // snarkjs/ffjavascript does not run on Cloudflare Workers (WASM threads),
 // which took the whole intake down with error 1101 on 2 Jan 2027; noble
 // verifies the same proof in ~124ms locally. Returns null (votes honestly
-// refused) until VK_JSON is configured.
+// refused) until VK_JSON and MEMBERSHIP_ROOT are configured.
 export async function makeGroth16Verifier(env) {
-  if (!env.VK_JSON) return null;
+  // Both are required. Without MEMBERSHIP_ROOT any voter could prove
+  // membership of a tree they built themselves, with any weight they like.
+  if (!env.VK_JSON || !env.MEMBERSHIP_ROOT) return null;
   const vk = JSON.parse(env.VK_JSON);
   const { bn254 } = await import("@noble/curves/bn254.js");
-  const expectedRoot = env.MEMBERSHIP_ROOT || null;
+  const expectedRoot = String(env.MEMBERSHIP_ROOT);
   const G1 = (a) => bn254.G1.Point.fromAffine({ x: BigInt(a[0]), y: BigInt(a[1]) });
   const G2 = (a) => bn254.G2.Point.fromAffine({
     x: { c0: BigInt(a[0][0]), c1: BigInt(a[0][1]) },
@@ -353,13 +366,18 @@ export async function makeGroth16Verifier(env) {
   const gamma = G2(vk.vk_gamma_2), delta = G2(vk.vk_delta_2);
   const IC = vk.IC.map(G1);
   return async (proof, publicSignals, args) => {
-    if (expectedRoot && String(publicSignals[0]) !== String(expectedRoot)) return false;
+    if (String(publicSignals[0]) !== expectedRoot) return false;
     const sideBit = args.side === "YES" ? "1" : "0";
     if (String(publicSignals[4]) !== sideBit) return false;
     try {
       if (publicSignals.length + 1 !== IC.length) return false;
       let vkx = IC[0];
-      publicSignals.forEach((sig, i) => { vkx = vkx.add(IC[i + 1].multiply(BigInt(sig))); });
+      // multiplyUnsafe, not multiply: noble's multiply() rejects the scalar 0,
+      // and sideBit is 0 for every NO vote, so multiply() made every NO vote
+      // throw and fail verification. multiplyUnsafe accepts 0 and still rejects
+      // scalars >= the group order (no signal malleability). The scalars are
+      // public inputs, so constant time is not needed.
+      publicSignals.forEach((sig, i) => { vkx = vkx.add(IC[i + 1].multiplyUnsafe(BigInt(sig))); });
       const res = bn254.pairingBatch([
         { g1: G1(proof.pi_a).negate(), g2: G2(proof.pi_b) },
         { g1: alpha, g2: beta },
@@ -375,9 +393,19 @@ export async function makeGroth16Verifier(env) {
 
 export default {
   async fetch(request, env) {
+    // Without the D1 binding a MemoryStore would live for one request only:
+    // writes would answer 201 and vanish. Refuse them honestly instead.
+    if (!env.DB && request.method === "POST") {
+      return new Response(JSON.stringify({ ok: false, reason: "Intake storage (D1 binding DB) is not configured on this deployment; nothing was recorded." }), {
+        status: 503, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+      });
+    }
     const store = env.DB ? new D1Store(env.DB) : new MemoryStore();
     let verifyProof = null;
     try { verifyProof = await makeGroth16Verifier(env); } catch { verifyProof = null; }
-    return createHandler({ store, verifyProof, config: { vkMode: env.VK_MODE || (env.VK_JSON ? "configured" : "unconfigured") } })(request);
+    return createHandler({ store, verifyProof, config: {
+      vkMode: env.VK_MODE || (env.VK_JSON ? "configured" : "unconfigured"),
+      requireResolverKey: true, resolverKey: env.RESOLVER_KEY || null,
+    } })(request);
   },
 };

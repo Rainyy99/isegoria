@@ -147,7 +147,7 @@ test("writes validate, compute evidence value, and refuse honestly as not filed"
   assert.equal(claim.result.evidenceValue, 1.0);
 
   const bare = await dispatchToolCall(ctx, await tool(loaded, ctx, "challenge_claim"), {
-    market_id: "derby", side: "NO", body: "Derbies are chaos, home side will bottle it.",
+    market_id: "derby", side: "NO", body: "Derbies are chaos, home side will bottle it.", target_agent: "derby-desk",
   }, null, []);
   assert.equal(bare.result.evidenceValue, 0.25);
   assert.equal(bare.result.code, "intake_not_live");

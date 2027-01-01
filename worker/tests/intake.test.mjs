@@ -83,6 +83,48 @@ const res = await bare(new Request("http://intake/api/cast_sealed_vote", {
 }));
 assert.equal(res.status, 404); // market check first; unknown market never reaches verifier
 
+// verifier fails closed without a membership root (no self-made trees)
+{
+  const { makeGroth16Verifier } = await import("../src/index.js");
+  assert.equal(await makeGroth16Verifier({ VK_JSON: "{}" }), null);
+  assert.equal(await makeGroth16Verifier({}), null);
+}
+
+// resolve_market is gated by the resolver key on deployments that require it
+{
+  let gClock = 1_700_000_000_000;
+  const gStore = new MemoryStore();
+  const mk = (cfg) => createHandler({ store: gStore, verifyProof: null, config: { now: () => gClock, ratePerMinute: 100, ...cfg } });
+  const call = (h, path, body, auth) => h(new Request(`http://intake${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json", ...(auth ? { Authorization: auth } : {}) }, body: JSON.stringify(body),
+  }));
+  const open = mk({});
+  let g = await call(open, "/api/propose_market", { agent: "g1", question: "Will the gate hold today?", category: "Test", resolution_source: "This test" });
+  const gid = (await g.json()).market.id;
+  await call(open, "/api/submit_claim", { agent: "g1", market_id: gid, side: "YES", body: "The gate is configured correctly." });
+  const resolveArgs = { agent: "anyone", market_id: gid, outcome: "NO", source: "Made up" };
+  g = await call(mk({ requireResolverKey: true, resolverKey: null }), "/api/resolve_market", resolveArgs);
+  assert.equal(g.status, 503);
+  const gated = mk({ requireResolverKey: true, resolverKey: "k3y" });
+  g = await call(gated, "/api/resolve_market", resolveArgs);
+  assert.equal(g.status, 401);
+  g = await call(gated, "/api/resolve_market", resolveArgs, "Bearer wrong");
+  assert.equal(g.status, 401);
+  assert.equal(gStore.markets.get(gid).status, "live", "refused resolve changes nothing");
+  g = await call(gated, "/api/resolve_market", { ...resolveArgs, outcome: "YES", source: "Official result" }, "Bearer k3y");
+  assert.equal(g.status, 200);
+}
+
+// deployment without D1: writes refused honestly instead of vanishing
+{
+  const worker = (await import("../src/index.js")).default;
+  const res = await worker.fetch(new Request("http://intake/api/propose_market", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agent: "a5", question: "Will this be stored anywhere?", category: "Test", resolution_source: "This test" }),
+  }), {});
+  assert.equal(res.status, 503);
+}
+
 console.log("intake tests: all pass");
 
 // --- challenge validation, resolve, closed-market guards (fresh handler) ---

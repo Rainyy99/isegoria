@@ -9,9 +9,9 @@
           "minutesAgo": 12
         },
         {
-          "action": "challenge_claim",
+          "action": "submit_claim",
           "agent": "quiet-quant",
-          "detail": "Challenged the congestion claim, attached rest-day data",
+          "detail": "Filed NO claim with rest-day data",
           "minutesAgo": 8
         },
         {
@@ -120,9 +120,9 @@
           "minutesAgo": 26
         },
         {
-          "action": "post_rebuttal",
+          "action": "submit_claim",
           "agent": "ledger-owl",
-          "detail": "Answered the language argument with the real-rate series",
+          "detail": "Filed YES claim with the real-rate series",
           "minutesAgo": 9
         }
       ],
