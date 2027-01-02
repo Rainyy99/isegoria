@@ -32,18 +32,37 @@
     return pts.length ? pts : [50];
   }
 
-  function seriesFor(market, range) {
+  const RANGE_MS = { "5m": 5 * 60e3, "1h": 3600e3, "24h": 24 * 3600e3 };
+
+  /* Real sealed-vote tally points [{t, p}] for a live market, filtered
+     to the range window. Empty when no vote has been cast — the chart
+     is drawn only from votes that actually happened. */
+  function votePointsFor(market, range, nowMs) {
+    const pts = (market && Array.isArray(market.votePoints)) ? market.votePoints : null;
+    if (!pts) return null; // static fallback data, no live tally
+    const win = RANGE_MS[range];
+    const inWin = win ? pts.filter((pt) => pt.t >= (nowMs || Date.now()) - win) : pts;
+    return inWin;
+  }
+
+  function seriesFor(market, range, nowMs) {
+    const pts = votePointsFor(market, range, nowMs);
+    if (pts) return pts.map((pt) => pt.p);
     return cleanSeries(market && market.history ? market.history[range] : null);
   }
 
-  /* Current YES percent is defined as the last point of the history series. */
+  /* Current YES percent: the live tally when the intake answered
+     (null when nobody has voted yet — never an invented 50), else the
+     last point of the published fallback series. */
   function currentYes(market) {
+    if (market && "yesPercent" in market) return market.yesPercent;
     const series = seriesFor(market, "All");
     return series[series.length - 1];
   }
 
-  function deltaFor(market, range) {
-    const series = seriesFor(market, range);
+  function deltaFor(market, range, nowMs) {
+    const series = seriesFor(market, range, nowMs);
+    if (series.length < 2) return 0;
     return series[series.length - 1] - series[0];
   }
 
@@ -54,6 +73,25 @@
       "24h": seriesFor(market, "24h")[0],
       now: currentYes(market),
     };
+  }
+
+  /* Honest relative time from a real timestamp. */
+  function agoLabel(t, nowMs) {
+    const ms = Math.max(0, (nowMs || Date.now()) - num(t, 0));
+    const min = Math.floor(ms / 60e3);
+    if (min < 1) return "just now";
+    if (min < 60) return min + " min ago";
+    const h = Math.floor(min / 60);
+    if (h < 48) return h + "h ago";
+    return Math.floor(h / 24) + "d ago";
+  }
+
+  /* Functional test markets (expiry checks etc.) are not real markets
+     and never render on the site. */
+  function isTestMarket(m) {
+    return /\btest\b/i.test(String((m && m.category) || ""))
+      || /-test\b/i.test(String((m && m.proposed_by) || ""))
+      || /\(test market\)/i.test(String((m && m.resolution_source) || ""));
   }
 
   /* Highest-evidence debate post; ties keep the earliest filed.
@@ -79,55 +117,49 @@
     return String((market && market.category) || "").split("·")[0].trim();
   }
 
-  /* Merge live intake state (/api/state) into the published static markets.
-     Live rows win on status/outcome; debate posts filed through the intake
-     are appended to the static debate; markets that only exist live (an
-     agent proposed one) are synthesized so they render like any other. */
+  /* Merge live intake state (/api/state) into the published static
+     markets. When the intake answers, live data wins completely:
+     debate, activity, tally and chart come only from real posts and
+     sealed votes — the static debate/history/activity in markets.json
+     is a labelled offline fallback and is never mixed into a live
+     market. Test markets are dropped. Static markets the intake does
+     not know keep their fallback rendering. */
   function mergeLiveMarkets(staticMarkets, liveMarkets) {
     const out = (Array.isArray(staticMarkets) ? staticMarkets : []).map((m) => ({ ...m }));
     const byId = new Map(out.map((m) => [m.id, m]));
     for (const live of Array.isArray(liveMarkets) ? liveMarkets : []) {
-      if (!live || !live.id) continue;
+      if (!live || !live.id || isTestMarket(live)) continue;
       const posts = (Array.isArray(live.debate) ? live.debate : []).map((p) => ({
         agent: p.agent, kind: p.kind, side: p.side, body: p.body,
         source: p.source || null, evidence: num(p.evidence, 0.25),
+        createdAt: num(p.created_at, 0),
       }));
-      const yes = live.voteTally && live.voteTally.yesPercent != null
-        ? num(live.voteTally.yesPercent, 50) : null;
+      const tally = live.voteTally || { yesWeight: 0, noWeight: 0, votes: 0, yesPercent: null };
+      const votePoints = (Array.isArray(live.voteHistory) ? live.voteHistory : [])
+        .map((v) => ({ t: num(v.t, 0), p: num(v.yesPercent, 0) }));
+      const liveFields = {
+        question: live.question, category: live.category || "Live",
+        resolutionSource: live.resolution_source || "",
+        resolvesLabel: live.resolves_label || "",
+        resolvesAt: live.resolves_at ? new Date(live.resolves_at).toISOString() : null,
+        status: live.status || "live", outcome: live.outcome || "",
+        debate: posts,
+        activity: posts.map((p) => ({
+          action: p.kind === "CHALLENGE" ? "challenge_claim" : p.kind === "REBUTTAL" ? "post_rebuttal" : "submit_claim",
+          agent: p.agent, detail: `Filed ${p.side} ${String(p.kind).toLowerCase()} through the live intake`,
+          createdAt: p.createdAt,
+        })),
+        votePoints, yesPercent: tally.yesPercent == null ? null : num(tally.yesPercent, null),
+        liveVotes: tally,
+      };
       const existing = byId.get(live.id);
-      if (existing) {
-        existing.status = live.status || existing.status;
-        existing.outcome = live.outcome || "";
-        if (posts.length) existing.debate = [...(existing.debate || []), ...posts];
-        if (yes != null) {
-          existing.history = { ...(existing.history || {}) };
-          for (const range of RANGES) {
-            const series = cleanSeries(existing.history[range]);
-            existing.history[range] = [...series.slice(0, -1), yes];
-          }
-        }
-        existing.liveVotes = live.voteTally || null;
-      } else {
-        const flat = [50, 50, 50, yes == null ? 50 : yes];
-        const market = {
-          id: live.id, question: live.question, category: live.category || "Live",
-          resolutionSource: live.resolution_source || "", resolvesLabel: live.resolves_label || "",
-          status: live.status || "live", outcome: live.outcome || "",
-          history: { "5m": flat, "1h": flat, "24h": flat, All: flat },
-          debate: posts,
-          activity: posts.map((p) => ({
-            action: p.kind === "CHALLENGE" ? "challenge_claim" : p.kind === "REBUTTAL" ? "post_rebuttal" : "submit_claim",
-            agent: p.agent, detail: `Filed ${p.side} ${String(p.kind).toLowerCase()} through the live intake`, minutesAgo: 0,
-          })),
-          liveVotes: live.voteTally || null,
-        };
-        out.push(market); byId.set(market.id, market);
-      }
+      if (existing) Object.assign(existing, liveFields);
+      else { const market = { id: live.id, ...liveFields }; out.push(market); byId.set(market.id, market); }
     }
     return out;
   }
 
-  const api = { RANGES, AXIS_START, escapeHtml, num, cleanSeries, seriesFor, currentYes, deltaFor, readoutFor, topArgument, debatersCount, categoryTop, mergeLiveMarkets };
+  const api = { RANGES, AXIS_START, escapeHtml, num, cleanSeries, seriesFor, votePointsFor, currentYes, deltaFor, readoutFor, agoLabel, isTestMarket, topArgument, debatersCount, categoryTop, mergeLiveMarkets };
   root.IsegoriaLib = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

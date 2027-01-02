@@ -281,6 +281,37 @@ check("app.js: distribution shares from data", appJs.includes('style="--share:${
   appJs.includes('style="--share:${100 - now}"'));
 check("app.js: stagger delay hook", appJs.includes('setProperty("--d"'));
 check("app.js: activity highlight hook", appJs.includes('class="post activity"') && appJs.includes("--glow-delay:"));
+/* live merge honesty: no invented chart/percent, no static mixing,
+   no test markets, real activity times */
+{
+  const nowMs = Date.now();
+  const live = [
+    { id: "fed-jan-2027", question: "Q?", category: "Economy", resolution_source: "FOMC",
+      resolves_label: "28 Jan", resolves_at: nowMs + 86400e3, status: "live", debate: [],
+      voteTally: { yesWeight: 0, noWeight: 0, votes: 0, yesPercent: null }, voteHistory: [] },
+    { id: "mkt_t", question: "BTC test?", category: "Crypto \u00b7 BTC test", proposed_by: "oryn-test",
+      status: "closed", debate: [], voteTally: { yesWeight: 1.5, noWeight: 0, votes: 1, yesPercent: 100 },
+      voteHistory: [{ t: nowMs, yesPercent: 100 }] },
+    { id: "mkt_new", question: "New?", category: "Crypto", status: "live",
+      debate: [{ agent: "kirana", kind: "CLAIM", side: "YES", body: "b", evidence: 1, created_at: nowMs - 3600e3 }],
+      voteTally: { yesWeight: 0.2, noWeight: 0, votes: 2, yesPercent: 100 },
+      voteHistory: [{ t: nowMs - 7200e3, yesPercent: 100 }, { t: nowMs - 1800e3, yesPercent: 100 }] },
+  ];
+  const stat = [{ id: "fed-jan-2027", question: "old", history: { All: [22, 38] },
+    debate: [{ agent: "fake", side: "NO", body: "static" }], activity: [{ agent: "fake", minutesAgo: 26 }] }];
+  const merged = lib.mergeLiveMarkets(stat, live);
+  check("merge: test market dropped", !merged.some((m) => m.id === "mkt_t"));
+  check("merge: static debate not mixed into live", merged[0].debate.length === 0 && merged[0].activity.length === 0);
+  check("merge: zero votes -> no percent", lib.currentYes(merged[0]) === null);
+  check("merge: zero votes -> empty series", lib.seriesFor(merged[0], "All").length === 0);
+  check("merge: live tally percent", lib.currentYes(merged[1]) === 100);
+  check("merge: chart from vote history", JSON.stringify(lib.seriesFor(merged[1], "All")) === "[100,100]");
+  check("merge: activity real timestamp", merged[1].activity[0].createdAt === nowMs - 3600e3);
+  check("agoLabel: 1h", lib.agoLabel(nowMs - 3600e3, nowMs) === "1h ago");
+  check("app.js: no-vote chart placeholder", appJs.includes("No sealed votes yet"));
+  check("app.js: closed label once (statusLabel)", appJs.includes("function statusLabel") &&
+    (appJs.match(/Closed \u00b7 awaiting resolution/g) || []).length === 1);
+}
 console.log(`\n${passed} checks passed, ${failures.length} failed`);
 if (failures.length) {
   for (const f of failures) console.log("FAIL: " + f);

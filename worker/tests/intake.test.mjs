@@ -282,8 +282,15 @@ console.log("intake tests: all pass");
   q = await G("/api/membership");
   assert.equal(q.json.mode, "demo"); assert.equal(q.json.demo_weight, 0.1);
   assert.equal(q.json.members.length, 1); assert.equal(q.json.members[0].agent, "new-agent");
+  // one registration, one vote: a second leaf/secret in the same
+  // self-built tree (fresh nullifier, same root) is refused
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "NO", proof: "{}", publicSignals: ["67890", "4", "10", mh, "0", "3"] });
+  assert.equal(q.status, 409, "second vote from same demo root refused");
   q = await G("/api/state");
   assert.equal(q.json.demo_membership.members, 1);
   assert.equal(q.json.markets[0].voteTally.yesWeight, 0.1);
+  assert.equal(q.json.markets[0].voteTally.votes, 1);
+  assert.equal(q.json.markets[0].voteHistory.length, 1);
+  assert.equal(q.json.markets[0].voteHistory[0].yesPercent, 100);
   console.log("demo membership tests: all pass");
 }

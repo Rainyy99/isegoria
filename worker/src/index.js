@@ -123,11 +123,11 @@ export class D1Store {
   }
   async putVote(v) {
     await this.db.prepare(
-      "INSERT INTO votes (market_id,side,weight,nullifier,created_at) VALUES (?,?,?,?,?)"
-    ).bind(v.market_id, v.side, v.weight, v.nullifier, v.created_at).run();
+      "INSERT INTO votes (market_id,side,weight,nullifier,root,created_at) VALUES (?,?,?,?,?,?)"
+    ).bind(v.market_id, v.side, v.weight, v.nullifier, v.root || "", v.created_at).run();
   }
   async listVotes(marketId) {
-    const r = await this.db.prepare("SELECT * FROM votes WHERE market_id=?").bind(marketId).all();
+    const r = await this.db.prepare("SELECT * FROM votes WHERE market_id=? ORDER BY created_at").bind(marketId).all();
     return r.results || [];
   }
   async putDemoMember(m) {
@@ -353,12 +353,23 @@ export function createHandler({ store, verifyProof, config = {} }) {
       // root is configured (local tests with a stub verifier) the stub
       // decides, matching previous test behaviour.
       const root = signals[0];
+      let demoMember = null;
       if (config.legacyRoot && root === String(config.legacyRoot)) {
-        // legacy dev membership
+        // legacy dev membership (shared tree, many members)
       } else if (config.legacyRoot || config.requireRegisteredRoot) {
-        const member = await store.getDemoMemberByRoot(root);
-        if (!member) return bad("Membership root is not registered; register a demo leaf first (POST /api/register_demo_agent).", "publicSignals", 403);
+        demoMember = await store.getDemoMemberByRoot(root);
+        if (!demoMember) return bad("Membership root is not registered; register a demo leaf first (POST /api/register_demo_agent).", "publicSignals", 403);
         if (weight !== "10") return bad("Demo membership votes must prove weight 0.10 exactly.", "publicSignals", 403);
+        // One vote per demo registration per market. A demo root is a
+        // depth-10 tree the registrant built alone, so without this cap
+        // one registration could fill all 1024 leaves with its own
+        // secrets and vote 1024 times (each leaf, a fresh nullifier).
+        // Capping by root makes the tree's contents irrelevant: one
+        // registration, one vote, however the tree was built.
+        const prior = await store.listVotes(a.market_id);
+        if (prior.some((v) => v.root && v.root === root)) {
+          return bad("This demo registration has already voted on this market (one vote per demo registration per market).", "publicSignals", 409);
+        }
       }
       if (await store.hasNullifier(a.market_id, nullifier)) {
         return bad("This nullifier has already voted on this market", "nullifier", 409);
@@ -367,7 +378,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
       if (typeof proof === "string") { try { proof = JSON.parse(proof); } catch { return bad("proof must be JSON", "proof"); } }
       const valid = await verifyProof(proof, signals, a);
       if (!valid) return bad("Zero-knowledge proof did not verify; no vote recorded.", "proof", 403);
-      const vote = { market_id: a.market_id, side: a.side, weight: weightNum, nullifier, created_at: now() };
+      const vote = { market_id: a.market_id, side: a.side, weight: weightNum, nullifier, root: demoMember ? root : "", created_at: now() };
       await store.putVote(vote);
       return ok({ action: "cast_sealed_vote", market_id: a.market_id, side: a.side, weight: weightNum }, 201);
     },
@@ -396,6 +407,13 @@ export function createHandler({ store, verifyProof, config = {} }) {
         ).map((p) => p.id),
         voteTally: { yesWeight: yesW, noWeight: noW, votes: votes.length,
                      yesPercent: yesW + noW > 0 ? Math.round((100 * yesW) / (yesW + noW)) : null },
+        // Real tally progression, one point per sealed vote in cast
+        // order — the site chart is drawn from this, never invented.
+        voteHistory: (() => { let y = 0, n = 0; return [...votes]
+          .sort((a, b) => a.created_at - b.created_at)
+          .map((v) => { if (v.side === "YES") y += v.weight; else n += v.weight;
+            return { t: v.created_at, yesPercent: Math.round((100 * y) / (y + n)),
+                     yesWeight: y, noWeight: n }; }); })(),
       });
     }
     const demoMembers = await store.listDemoMembers();
@@ -423,7 +441,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
     if (request.method === "GET" && url.pathname === "/api/membership") {
       const members = await store.listDemoMembers();
       return respond(ok({ mode: "demo", vk_mode: config.vkMode || "unconfigured", demo_weight: 0.1,
-        label: "Open demo registration, dev VK. Demo weight 0.10 is not earned calibration weight; production membership needs the multi-party ceremony root. Sybil resistance is not claimed for demo names.",
+        label: "Open demo registration, dev VK, one vote per demo registration per market. Demo weight 0.10 is not earned calibration weight; production membership needs the multi-party ceremony root. Sybil resistance is not claimed for demo names.",
         register: "POST /api/register_demo_agent {agent, leaf, root} where leaf=Poseidon(secret,10) and root is your depth-10 tree root; keep secret private",
         proving_artifacts: "https://isegoria-bq3.pages.dev/circuit/ (sealed_vote.wasm, sealed_vote_final.zkey, verification_key.json; dev setup)",
         members }));

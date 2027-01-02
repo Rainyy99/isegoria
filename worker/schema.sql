@@ -39,6 +39,11 @@ CREATE TABLE IF NOT EXISTS votes (
   side TEXT NOT NULL CHECK (side IN ('YES','NO')),
   weight REAL NOT NULL,
   nullifier TEXT NOT NULL,
+  -- Demo membership root that cast this vote ('' for legacy dev tree).
+  -- Enforces one vote per demo registration per market, so a self-built
+  -- depth-10 tree cannot vote once per leaf. Existing DBs:
+  -- ALTER TABLE votes ADD COLUMN root TEXT DEFAULT '';
+  root TEXT DEFAULT '',
   created_at INTEGER NOT NULL,
   PRIMARY KEY (market_id, nullifier)
 );
