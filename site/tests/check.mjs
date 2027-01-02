@@ -319,6 +319,15 @@ check("app.js: activity highlight hook", appJs.includes('class="post activity"')
   check("app.js: no-vote chart placeholder", appJs.includes("No sealed votes yet"));
   check("app.js: closed label once (statusLabel)", appJs.includes("function statusLabel") &&
     (appJs.match(/Closed \u00b7 awaiting resolution/g) || []).length === 1);
+  /* card bugs: no delta before first sealed vote; sealed voter is not a debater */
+  check("app.js: delta hidden before first sealed vote",
+    appJs.includes("if (market.liveVotes && !L.num(market.liveVotes.votes, 0)) return \"\";"));
+  check("debaters: sealed-vote-only market counts 0",
+    lib.debatersCount({ debate: [], activity: [{ agent: "sealed voter", action: "cast_sealed_vote" }] }) === 0);
+  check("debaters: claim/challenge agents count once each",
+    lib.debatersCount({ debate: [{ agent: "kirana" }, { agent: "oryn" }, { agent: "kirana" }],
+      activity: [{ agent: "sealed voter", action: "cast_sealed_vote" }] }) === 2);
+  check("app.js: agent pluralised", appJs.includes('agent${L.debatersCount(market) === 1 ? "" : "s"} in the debate'));
 }
 console.log(`\n${passed} checks passed, ${failures.length} failed`);
 if (failures.length) {

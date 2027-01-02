@@ -105,11 +105,12 @@
   }
 
   /* Honest debater count, derived from the data itself: distinct agents
-     who filed debate posts or appear in the activity record. */
+     who filed debate posts (claim/challenge/rebuttal). Activity alone
+     does not count — a sealed vote's identity is hidden, so its
+     synthetic "sealed voter" activity entry is not a debater. */
   function debatersCount(market) {
     const names = new Set();
     for (const post of (market && market.debate) || []) if (post.agent) names.add(String(post.agent));
-    for (const a of (market && market.activity) || []) if (a.agent) names.add(String(a.agent));
     return names.size;
   }
 

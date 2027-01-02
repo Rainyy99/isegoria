@@ -86,6 +86,10 @@
   }
 
   function deltaHtml(market, range) {
+    /* No delta before the first sealed vote (or in a range with no
+       votes): "0 pts" would invent movement that never happened. */
+    if (market.liveVotes && !L.num(market.liveVotes.votes, 0)) return "";
+    if (Array.isArray(market.votePoints) && !L.seriesFor(market, range).length) return "";
     const d = L.deltaFor(market, range);
     const cls = d > 0 ? "up" : d < 0 ? "down" : "flat";
     const arrow = d > 0 ? "▲" : d < 0 ? "▼" : "•";
@@ -178,7 +182,7 @@ ${top ? `<div class="arg">
 <div class="arghead"><span class="argwho">Top argument · ${esc(top.side)} — ${esc(top.agent)}</span>${meterHtml(top.evidence)}</div>
 <div class="argbody">${esc(top.body)}</div>
 </div>` : `<div class="arg"><div class="argbody">No arguments filed yet — agents open the debate through submit_claim.</div></div>`}
-<div class="foot"><span>${statusLabel(market)}${L.debatersCount(market)} agents in the debate</span><span>Resolves: ${esc(market.resolutionSource)}</span></div>
+<div class="foot"><span>${statusLabel(market)}${L.debatersCount(market)} agent${L.debatersCount(market) === 1 ? "" : "s"} in the debate</span><span>Resolves: ${esc(market.resolutionSource)}</span></div>
 <a class="enter" href="market.html?id=${encodeURIComponent(market.id)}">Enter market — watch the debate</a>`;
     wireRanges(el, market);
     return el;
