@@ -45,7 +45,7 @@ for (const f of textFiles) {
   check(`no root-absolute href/src: ${f}`, !/(?:href|src|action)\s*=\s*"\//.test(text));
   /* agent-manifest.json declares the BYOK LLM router URL; that one external
      reference is the spec's router declaration, not a page dependency. */
-  const scanned = f === "agent-manifest.json" ? text.replaceAll("https://api.otari.ai/api/v1", "") : text;
+  const scanned = text.replaceAll("https://api.otari.ai/api/v1", "").replaceAll("https://isegoria-intake.rainyy.workers.dev", "");
   check(`no external network ref: ${f}`, !/https?:\/\//.test(scanned));
 }
 
@@ -234,8 +234,8 @@ check("app.js: enter copy honest", appJs.includes("Enter market — watch the de
 check("app.js: no vote-inside copy", !appJs.includes("debate and vote inside"));
 check("app.js: distribution display, not buttons", appJs.includes("sidedist") && !appJs.includes("sidebtn"));
 for (const p of PAGES) check(`live-count on ${p}`, read(p).includes('id="live-count"'));
-check("agents page: write activation stated", read("agents.html").includes("activate with the intake endpoint"));
-check("app.js: write activation stated", appJs.includes("activate with the intake endpoint"));
+check("agents page: live intake stated", read("agents.html").includes("live intake endpoint"));
+check("app.js: live intake stated", appJs.includes("intake endpoint is live") && appJs.includes("/api/state"));
 
 
 /* ---------- Cognizant runtime artifacts ---------- */

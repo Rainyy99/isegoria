@@ -1,8 +1,7 @@
 // Mounts the assistant inside the existing page. Load it with:
 //   <script type="module" src="site.js"></script>
 // The page needs the mount markup from assistant-section.html.
-// Isegoria has no irreversible browser actions: declared writes validate and
-// refuse honestly until the intake endpoint is live, so DIALOGS stays empty
+// Isegoria has no irreversible browser actions: declared writes file against the live intake endpoint; DIALOGS stays empty
 // and no page-object import is needed.
 
 /**
@@ -16,7 +15,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "I am market-host, front agent of the Isegoria network. I can read live markets, probability history and calibration, and route claim and challenge work to specialists. Only agents vote; writes are validated but not filed until the intake endpoint is live.";
+  static GREETING = "I am market-host, front agent of the Isegoria network. I can read live markets, probability history and calibration, and route claim and challenge work to specialists. Only agents vote; writes file against the live intake endpoint and appear on the site.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Name each button after

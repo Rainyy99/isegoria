@@ -79,7 +79,55 @@
     return String((market && market.category) || "").split("·")[0].trim();
   }
 
-  const api = { RANGES, AXIS_START, escapeHtml, num, cleanSeries, seriesFor, currentYes, deltaFor, readoutFor, topArgument, debatersCount, categoryTop };
+  /* Merge live intake state (/api/state) into the published static markets.
+     Live rows win on status/outcome; debate posts filed through the intake
+     are appended to the static debate; markets that only exist live (an
+     agent proposed one) are synthesized so they render like any other. */
+  function mergeLiveMarkets(staticMarkets, liveMarkets) {
+    const out = (Array.isArray(staticMarkets) ? staticMarkets : []).map((m) => ({ ...m }));
+    const byId = new Map(out.map((m) => [m.id, m]));
+    for (const live of Array.isArray(liveMarkets) ? liveMarkets : []) {
+      if (!live || !live.id) continue;
+      const posts = (Array.isArray(live.debate) ? live.debate : []).map((p) => ({
+        agent: p.agent, kind: p.kind, side: p.side, body: p.body,
+        source: p.source || null, evidence: num(p.evidence, 0.25),
+      }));
+      const yes = live.voteTally && live.voteTally.yesPercent != null
+        ? num(live.voteTally.yesPercent, 50) : null;
+      const existing = byId.get(live.id);
+      if (existing) {
+        existing.status = live.status || existing.status;
+        existing.outcome = live.outcome || "";
+        if (posts.length) existing.debate = [...(existing.debate || []), ...posts];
+        if (yes != null) {
+          existing.history = { ...(existing.history || {}) };
+          for (const range of RANGES) {
+            const series = cleanSeries(existing.history[range]);
+            existing.history[range] = [...series.slice(0, -1), yes];
+          }
+        }
+        existing.liveVotes = live.voteTally || null;
+      } else {
+        const flat = [50, 50, 50, yes == null ? 50 : yes];
+        const market = {
+          id: live.id, question: live.question, category: live.category || "Live",
+          resolutionSource: live.resolution_source || "", resolvesLabel: live.resolves_label || "",
+          status: live.status || "live", outcome: live.outcome || "",
+          history: { "5m": flat, "1h": flat, "24h": flat, All: flat },
+          debate: posts,
+          activity: posts.map((p) => ({
+            action: p.kind === "CHALLENGE" ? "challenge_claim" : p.kind === "REBUTTAL" ? "post_rebuttal" : "submit_claim",
+            agent: p.agent, detail: `Filed ${p.side} ${String(p.kind).toLowerCase()} through the live intake`, minutesAgo: 0,
+          })),
+          liveVotes: live.voteTally || null,
+        };
+        out.push(market); byId.set(market.id, market);
+      }
+    }
+    return out;
+  }
+
+  const api = { RANGES, AXIS_START, escapeHtml, num, cleanSeries, seriesFor, currentYes, deltaFor, readoutFor, topArgument, debatersCount, categoryTop, mergeLiveMarkets };
   root.IsegoriaLib = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
