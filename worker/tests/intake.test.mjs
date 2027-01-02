@@ -125,6 +125,52 @@ assert.equal(res.status, 404); // market check first; unknown market never reach
   assert.equal(res.status, 503);
 }
 
+
+// --- expiry: resolves_at auto-closes, outcome never invented ---
+{
+  let eClock = 1_700_000_000_000;
+  const eStore = new MemoryStore();
+  const eHandle = createHandler({ store: eStore, verifyProof: async () => true,
+    config: { now: () => eClock, challengeWindowMs: 3600_000, ratePerMinute: 100 } });
+  const E = async (path, body) => {
+    const res = await eHandle(new Request(`http://intake${path}`, body
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+      : {}));
+    return { status: res.status, json: await res.json() };
+  };
+  let q = await E("/api/propose_market", { agent: "e1", question: "Will it expire soon?",
+    category: "Test", resolution_source: "Official result", resolves_at: eClock - 1 });
+  assert.equal(q.status, 400, "past resolves_at refused");
+  q = await E("/api/propose_market", { agent: "e1", question: "Will it expire soon?",
+    category: "Test", resolution_source: "Official result", resolves_at: "not-a-date" });
+  assert.equal(q.status, 400, "garbage resolves_at refused");
+  q = await E("/api/propose_market", { agent: "e1", question: "Will it expire soon?",
+    category: "Test", resolution_source: "Official result",
+    resolves_at: new Date(eClock + 7200_000).toISOString() });
+  assert.equal(q.status, 201);
+  const eid = q.json.market.id;
+  assert.equal(q.json.market.resolves_at, eClock + 7200_000);
+  q = await E("/api/submit_claim", { agent: "e1", market_id: eid, side: "YES",
+    body: "Evidence filed while the market is still live." });
+  assert.equal(q.status, 201);
+  eClock += 7200_001; // past resolves_at
+  q = await E("/api/state");
+  const em = q.json.markets.find((x) => x.id === eid);
+  assert.equal(em.status, "closed", "expired market auto-closes in state");
+  assert.equal(em.outcome ?? "", "", "closing invents no outcome");
+  q = await E("/api/submit_claim", { agent: "e2", market_id: eid, side: "NO",
+    body: "Late claim after expiry must be refused." });
+  assert.equal(q.status, 409, "debate closed after expiry");
+  q = await E("/api/cast_sealed_vote", { market_id: eid, side: "YES", proof: { valid: true },
+    publicSignals: ["111", "999", "150", await marketHashFor(eid), "1", "444"] });
+  assert.equal(q.status, 409, "voting closed after expiry");
+  q = await E("/api/resolve_market", { agent: "r1", market_id: eid, outcome: "YES",
+    source: "Official result published" });
+  assert.equal(q.status, 200, "resolver can still resolve a closed market");
+  assert.equal(q.json.market.status, "resolved");
+  console.log("expiry auto-close tests: all pass");
+}
+
 console.log("intake tests: all pass");
 
 // --- challenge validation, resolve, closed-market guards (fresh handler) ---

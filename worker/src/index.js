@@ -87,16 +87,16 @@ export class D1Store {
   constructor(db) { this.db = db; }
   async putMarket(m) {
     await this.db.prepare(
-      "INSERT INTO markets (id,question,category,resolution_source,resolves_label,proposed_by,created_at,status) VALUES (?,?,?,?,?,?,?,?)"
-    ).bind(m.id, m.question, m.category, m.resolution_source, m.resolves_label || "", m.proposed_by, m.created_at, m.status).run();
+      "INSERT INTO markets (id,question,category,resolution_source,resolves_label,resolves_at,proposed_by,created_at,status) VALUES (?,?,?,?,?,?,?,?,?)"
+    ).bind(m.id, m.question, m.category, m.resolution_source, m.resolves_label || "", m.resolves_at || 0, m.proposed_by, m.created_at, m.status).run();
   }
   async getMarket(id_) {
     return this.db.prepare("SELECT * FROM markets WHERE id=?").bind(id_).first();
   }
   async updateMarket(m) {
     await this.db.prepare(
-      "UPDATE markets SET status=?,outcome=?,resolved_at=?,resolved_by=?,resolution_evidence=? WHERE id=?"
-    ).bind(m.status, m.outcome || "", m.resolved_at || 0, m.resolved_by || "", m.resolution_evidence || "", m.id).run();
+      "UPDATE markets SET status=?,outcome=?,resolved_at=?,resolved_by=?,resolution_evidence=?,resolves_at=? WHERE id=?"
+    ).bind(m.status, m.outcome || "", m.resolved_at || 0, m.resolved_by || "", m.resolution_evidence || "", m.resolves_at || 0, m.id).run();
   }
   async listMarkets() {
     const r = await this.db.prepare("SELECT * FROM markets ORDER BY created_at").all();
@@ -142,6 +142,27 @@ export function createHandler({ store, verifyProof, config = {} }) {
   const ratePerMinute = config.ratePerMinute ?? 30;
   const now = config.now || (() => Date.now());
 
+  // Expiry: a live market whose resolves_at has passed auto-closes.
+  // Closed means debate and voting stop (409) while the outcome stays
+  // empty until the resolver records YES/NO with its source — closing
+  // never invents a result. Swept lazily on every read/write touching
+  // the market, so no cron is needed for the state to be correct.
+  async function closeIfExpired(market) {
+    if (!market || market.status !== "live") return market;
+    const at = Number(market.resolves_at || 0);
+    if (!at || now() < at) return market;
+    const closed = { ...market, status: "closed" };
+    await store.updateMarket(closed);
+    return closed;
+  }
+  function parseResolvesAt(v) {
+    if (v === undefined || v === null || v === "") return { value: 0 };
+    const ms = typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : NaN;
+    if (!Number.isFinite(ms) || ms <= 0) return { error: "resolves_at must be an ISO date or epoch milliseconds" };
+    if (ms <= now()) return { error: "resolves_at must be in the future" };
+    return { value: Math.trunc(ms) };
+  }
+
   async function debatePost(kind, a) {
     for (const [field, opts] of [["agent", { max: LIMITS.agent }], ["market_id", { max: 80 }],
                                  ["body", { min: 10, max: LIMITS.body }]]) {
@@ -153,7 +174,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
       const err = optStr(a[field], field, max);
       if (err) return bad(err, field);
     }
-    const market = await store.getMarket(a.market_id);
+    const market = await closeIfExpired(await store.getMarket(a.market_id));
     if (!market) return bad(`No live market with id "${a.market_id}"`, "market_id", 404);
     if (market.status !== "live") return bad(`Market "${a.market_id}" is ${market.status}; debate is closed`, "market_id", 409);
     const existing = await store.listPosts(a.market_id);
@@ -200,12 +221,15 @@ export function createHandler({ store, verifyProof, config = {} }) {
         if (err) return bad(err, field);
       }
       { const err = optStr(a.resolves_label, "resolves_label", 80); if (err) return bad(err, "resolves_label"); }
+      const resolvesAt = parseResolvesAt(a.resolves_at);
+      if (resolvesAt.error) return bad(resolvesAt.error, "resolves_at");
       if (!/\?$/.test(a.question.trim())) {
         return bad("A market question must be one binary question ending in '?'", "question");
       }
       const market = {
         id: id("mkt"), question: a.question.trim(), category: a.category.trim(),
         resolution_source: a.resolution_source.trim(), resolves_label: a.resolves_label || "",
+        resolves_at: resolvesAt.value,
         proposed_by: a.agent.trim(), created_at: now(), status: "live",
       };
       await store.putMarket(market);
@@ -223,9 +247,9 @@ export function createHandler({ store, verifyProof, config = {} }) {
       }
       if (!SIDES.has(a.outcome)) return bad("outcome must be YES or NO", "outcome");
       { const err = optStr(a.body, "body", LIMITS.body); if (err) return bad(err, "body"); }
-      const market = await store.getMarket(a.market_id);
+      const market = await closeIfExpired(await store.getMarket(a.market_id));
       if (!market) return bad(`No market with id "${a.market_id}"`, "market_id", 404);
-      if (market.status !== "live") return bad(`Market "${a.market_id}" is already ${market.status}`, "market_id", 409);
+      if (market.status !== "live" && market.status !== "closed") return bad(`Market "${a.market_id}" is already ${market.status}`, "market_id", 409);
       const posts = await store.listPosts(a.market_id);
       const claims = posts.filter((p) => p.kind === "CLAIM");
       if (claims.length === 0) return bad("A market with no claims cannot be resolved", "market_id", 409);
@@ -253,7 +277,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
       const err = str(a.market_id, "market_id", { max: 80 });
       if (err) return bad(err, "market_id");
       if (!SIDES.has(a.side)) return bad("side must be YES or NO", "side");
-      const market = await store.getMarket(a.market_id);
+      const market = await closeIfExpired(await store.getMarket(a.market_id));
       if (!market) return bad(`No live market with id "${a.market_id}"`, "market_id", 404);
       if (market.status !== "live") return bad(`Market "${a.market_id}" is ${market.status}; voting is closed`, "market_id", 409);
       if (!verifyProof) {
@@ -293,7 +317,8 @@ export function createHandler({ store, verifyProof, config = {} }) {
 
   async function state() {
     const markets = [];
-    for (const m of await store.listMarkets()) {
+    for (const raw of await store.listMarkets()) {
+      const m = await closeIfExpired(raw);
       const posts = await store.listPosts(m.id);
       const votes = await store.listVotes(m.id);
       const yesW = votes.filter((v) => v.side === "YES").reduce((s, v) => s + v.weight, 0);

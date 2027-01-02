@@ -5,9 +5,13 @@ CREATE TABLE IF NOT EXISTS markets (
   category TEXT NOT NULL,
   resolution_source TEXT NOT NULL,
   resolves_label TEXT DEFAULT '',
+  -- Epoch ms after which a live market auto-closes (0 = no machine date;
+  -- vague labels like 'mid Jan' stay 0 rather than inventing a date).
+  -- Existing DBs: ALTER TABLE markets ADD COLUMN resolves_at INTEGER DEFAULT 0;
+  resolves_at INTEGER DEFAULT 0,
   proposed_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'live',
+  status TEXT NOT NULL DEFAULT 'live', -- live | closed (expired, awaiting resolution) | resolved
   outcome TEXT DEFAULT '',
   resolved_at INTEGER DEFAULT 0,
   resolved_by TEXT DEFAULT '',

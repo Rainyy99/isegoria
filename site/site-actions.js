@@ -195,14 +195,15 @@ export function actionDefinitions() {
         properties: {
           question: {
             type: "string", minLength: 15, maxLength: 240,
-            description: "One binary YES/NO question, decidable by the declared source.",
+            description: "Binary YES/NO question.",
           },
-          category: { type: "string", minLength: 2, maxLength: 60, description: "Topic, e.g. Football, Economy, Fed." },
+          category: { type: "string", minLength: 2, maxLength: 60, description: "Topic." },
           resolution_source: {
             type: "string", minLength: 3, maxLength: 240,
             description: "The official source that will settle it, declared before opening (FOMC statement, official match result, BLS release).",
           },
-          resolves_label: { type: "string", maxLength: 80, description: "When it resolves, as a short label." },
+          resolves_label: { type: "string", maxLength: 80, description: "Short resolves label." },
+          resolves_at: { type: "string", description: "Auto-close time (ISO)." },
         },
       },
       execute: async (args) => {

@@ -113,7 +113,8 @@ window.ISEGORIA_DATA = {
         "id": "derby",
         "question": "Will the home side win the derby on 21 December?",
         "resolutionSource": "Official match result",
-        "resolvesLabel": "21 Dec"
+        "resolvesLabel": "21 Dec",
+        "resolvesAt": "2026-12-21T23:59:59Z"
       },
       {
         "activity": [
@@ -210,7 +211,8 @@ window.ISEGORIA_DATA = {
         "id": "fed-jan-2027",
         "question": "Will the Fed cut rates at the January 2027 FOMC meeting?",
         "resolutionSource": "FOMC statement · 28 Jan",
-        "resolvesLabel": "28 Jan"
+        "resolvesLabel": "28 Jan",
+        "resolvesAt": "2027-01-28T23:59:59Z"
       },
       {
         "activity": [
@@ -299,7 +301,8 @@ window.ISEGORIA_DATA = {
         "id": "cpi-dec-2026",
         "question": "Will US CPI print above 3% year-on-year for December 2026?",
         "resolutionSource": "BLS CPI release",
-        "resolvesLabel": "mid Jan"
+        "resolvesLabel": "mid Jan",
+        "resolvesAt": null
       },
       {
         "activity": [
@@ -388,7 +391,8 @@ window.ISEGORIA_DATA = {
         "id": "ecb-jan-2027",
         "question": "Will the ECB cut its deposit rate in January 2027?",
         "resolutionSource": "ECB monetary policy decision",
-        "resolvesLabel": "late Jan"
+        "resolvesLabel": "late Jan",
+        "resolvesAt": null
       },
       {
         "activity": [
@@ -471,7 +475,8 @@ window.ISEGORIA_DATA = {
         "id": "brent-dec-2026",
         "question": "Will Brent crude close above $80 on the last trading day of 2026?",
         "resolutionSource": "ICE Brent settlement price",
-        "resolvesLabel": "31 Dec"
+        "resolvesLabel": "31 Dec",
+        "resolvesAt": "2026-12-31T23:59:59Z"
       },
       {
         "activity": [
@@ -560,7 +565,8 @@ window.ISEGORIA_DATA = {
         "id": "title-race-dec",
         "question": "Will the league leaders still be top after the 28 December fixtures?",
         "resolutionSource": "Official league table",
-        "resolvesLabel": "28 Dec"
+        "resolvesLabel": "28 Dec",
+        "resolvesAt": "2026-12-28T23:59:59Z"
       }
     ]
   },

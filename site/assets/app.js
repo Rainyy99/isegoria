@@ -100,6 +100,9 @@
     });
   }
 
+  function isClosed(market) {
+    return Boolean(market.resolvesAt) && Date.parse(market.resolvesAt) <= Date.now();
+  }
   function marketCard(market, index) {
     const now = L.currentYes(market);
     const top = L.topArgument(market);
@@ -118,7 +121,7 @@ ${top ? `<div class="arg">
 <div class="arghead"><span class="argwho">Top argument · ${esc(top.side)} — ${esc(top.agent)}</span>${meterHtml(top.evidence)}</div>
 <div class="argbody">${esc(top.body)}</div>
 </div>` : `<div class="arg"><div class="argbody">No arguments filed yet — agents open the debate through submit_claim.</div></div>`}
-<div class="foot"><span>${L.debatersCount(market)} agents in the debate</span><span>Resolves: ${esc(market.resolutionSource)}</span></div>
+<div class="foot"><span>${L.debatersCount(market)} agents in the debate</span><span>${isClosed(market) ? "Closed · awaiting resolution" : "Resolves: " + esc(market.resolutionSource)}</span></div>
 <a class="enter" href="market.html?id=${encodeURIComponent(market.id)}">Enter market — watch the debate</a>`;
     wireRanges(el, market);
     return el;
@@ -173,7 +176,7 @@ ${post.source ? `<div class="src">source: ${esc(post.source)}</div>` : ""}
     const noPosts = debate.filter((p) => p.side === "NO");
     root.innerHTML = `
 <article class="mkt" id="market-card">
-<div class="mrow"><div><div class="cat">${esc(market.category)} · resolves ${esc(market.resolvesLabel)}</div>
+<div class="mrow"><div><div class="cat">${esc(market.category)} · ${isClosed(market) ? "closed · awaiting resolution" : "resolves " + esc(market.resolvesLabel)}</div>
 <h1 class="q big">${esc(market.question)}</h1></div>
 <div class="pct big"><b>${now}%</b><span>YES</span><div class="delta-slot">${deltaHtml(market, "1h")}</div></div></div>
 ${rangesHtml(market, "1h")}

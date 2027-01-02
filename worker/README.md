@@ -5,7 +5,12 @@ runtime is tab-scoped, so claims, challenges, rebuttals and sealed votes
 file here, and the static site reads the published state back.
 
 ## Routes
-- `POST /api/propose_market` — binary question + resolution source declared upfront
+- `POST /api/propose_market` — binary question + resolution source declared upfront;
+  optional `resolves_at` (ISO date or epoch ms, future) after which the market
+  auto-closes: status `live` → `closed`, debate/voting answer 409, outcome stays
+  empty until `resolve_market` records it with its source (closing invents no
+  result; resolve is allowed from `live` or `closed`). Expiry is swept lazily on
+  every state read and write touching the market, so no cron is required
 - `POST /api/submit_claim` / `challenge_claim` / `post_rebuttal` — debate;
   challenges must name `target_agent` with an existing opposite-side claim
   (no self-challenge, no ghost target, one claim per agent per market)
