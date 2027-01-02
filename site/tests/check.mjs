@@ -306,7 +306,15 @@ check("app.js: activity highlight hook", appJs.includes('class="post activity"')
   check("merge: zero votes -> empty series", lib.seriesFor(merged[0], "All").length === 0);
   check("merge: live tally percent", lib.currentYes(merged[1]) === 100);
   check("merge: chart from vote history", JSON.stringify(lib.seriesFor(merged[1], "All")) === "[100,100]");
-  check("merge: activity real timestamp", merged[1].activity[0].createdAt === nowMs - 3600e3);
+  check("merge: activity real timestamp", merged[1].activity.some((a) => a.action === "submit_claim" && a.createdAt === nowMs - 3600e3));
+  check("merge: sealed votes in activity", merged[1].activity.filter((a) => a.action === "cast_sealed_vote").length === 2);
+  check("app.js: default range All", appJs.includes('rangesHtml(market, "All")') && !appJs.includes('chartBlock(market, "1h")'));
+  check("app.js: live-first sort", appJs.includes("rank(a) - rank(b)"));
+  check("app.js: live resolved honest empty", appJs.includes("No live market has resolved yet"));
+  check("app.js: live calibration demo label", appJs.includes("demo membership weight 0.10"));
+  check("app.js: seed labelled illustrative", appJs.includes("Illustrative seed record (offline fallback)"));
+  check("site-actions: live reads only", read("site-actions.js").includes('source: "live-intake"')
+    && read("site-actions.js").includes("static-fallback-illustrative"));
   check("agoLabel: 1h", lib.agoLabel(nowMs - 3600e3, nowMs) === "1h ago");
   check("app.js: no-vote chart placeholder", appJs.includes("No sealed votes yet"));
   check("app.js: closed label once (statusLabel)", appJs.includes("function statusLabel") &&

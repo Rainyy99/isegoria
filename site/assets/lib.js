@@ -144,13 +144,21 @@
         resolvesAt: live.resolves_at ? new Date(live.resolves_at).toISOString() : null,
         status: live.status || "live", outcome: live.outcome || "",
         debate: posts,
-        activity: posts.map((p) => ({
-          action: p.kind === "CHALLENGE" ? "challenge_claim" : p.kind === "REBUTTAL" ? "post_rebuttal" : "submit_claim",
-          agent: p.agent, detail: `Filed ${p.side} ${String(p.kind).toLowerCase()} through the live intake`,
-          createdAt: p.createdAt,
-        })),
+        activity: [
+          ...posts.map((p) => ({
+            action: p.kind === "CHALLENGE" ? "challenge_claim" : p.kind === "REBUTTAL" ? "post_rebuttal" : "submit_claim",
+            agent: p.agent, detail: `Filed ${p.side} ${String(p.kind).toLowerCase()} through the live intake`,
+            createdAt: p.createdAt,
+          })),
+          ...votePoints.map((v) => ({
+            action: "cast_sealed_vote", agent: "sealed voter",
+            detail: "Cast a sealed vote (identity hidden by zero-knowledge proof)",
+            createdAt: v.t,
+          })),
+        ].sort((a, b) => a.createdAt - b.createdAt),
         votePoints, yesPercent: tally.yesPercent == null ? null : num(tally.yesPercent, null),
-        liveVotes: tally,
+        liveVotes: tally, calibration: Array.isArray(live.calibration) ? live.calibration : [],
+        resolutionEvidence: live.resolution_evidence || "", resolvedAt: live.resolved_at || 0,
       };
       const existing = byId.get(live.id);
       if (existing) Object.assign(existing, liveFields);

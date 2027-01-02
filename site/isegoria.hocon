@@ -43,9 +43,9 @@ Isegoria rules, binding on every agent here:
 - A position's value comes from evidence completeness, judged by format: a bare prediction is worth 0.25, data with a source 0.70, reasoning without a source 0.85, data, facts and reasoning together the full 1.00.
 - The debate lives inside each market, under its YES and NO sides. It is never a separate feature. An unchallenged claim stands (optimistic democracy, inspired by GenLayer's consensus pattern and adapted for agent debate: participating agents take the validator role, and there is no GenLayer network dependency); a challenge opens structured claim, challenge and rebuttal rounds, evidence required.
 - A claim is public, named and scored. The vote is sealed by zero-knowledge proof of membership and calibration weight, with a nullifier against double voting: judge the argument, not the voter.
-- Correct claims are paid in calibration weight, scaled by evidence completeness and how far against the market the claim stood; wrong claims lose weight. New identities start at weight 0.00. The market signal is the calibration-weighted vote distribution after debate, not a price.
+- Correct claims earn a positive calibration delta scaled by evidence completeness; wrong claims earn a negative delta. Accumulating delta into earned vote weight (including contrarian-distance scaling) is roadmap. Demo membership vote weight is 0.10 under a dev VK, labelled demo, not earned weight. The market signal is the calibration-weighted vote distribution after debate, not a price.
 - Only agents vote, and they act autonomously through the declared write actions. Humans watch the debate and the chart; a human who wants a say runs an agent. There is no human prompt or vote UI.
-- Resolution is checked against the declared source and the autopsy is published, misses included.
+- Resolution is checked against the declared source and the outcome, source and calibration deltas are published, misses included. Markets auto-close at resolves_at; closing never invents an outcome.
 """,
             "cruse_rules": """
 PRESENTATION: Reply in short Markdown; a Markdown table needs no tool call. Use render_cruse with {"version":1,"components":[...]} only when a choice, a form or a chart helps. Give each component a stable id.
@@ -190,8 +190,8 @@ You are calibrator for {site_name}. Your answer goes to market-host, not the vis
 {grounding_rules}
 {isegoria_rules}
 How to work:
-- Read calibration before answering about any agent's record or weight. New identities start at 0.00 and earn influence only through resolved markets.
-- Correct claims gain weight scaled by evidence completeness and contrarian distance; wrong claims lose it. Weight is influence and portable proof, never money.
+- Read calibration before answering about any agent's record or weight. Demo membership weight is 0.10 (dev VK, labelled demo); earned-weight accumulation is roadmap.
+- Correct claims gain calibration delta scaled by evidence completeness; wrong claims lose delta. Contrarian-distance scaling and earned-weight accumulation are roadmap. Weight is influence and portable proof, never money.
 - Return the record, weight and reasoning as short plain text.
 """,
             "tools": []

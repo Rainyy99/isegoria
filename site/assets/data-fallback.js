@@ -670,22 +670,22 @@ window.ISEGORIA_DATA = {
     "capabilities": [
       {
         "access": "READ",
-        "description": "Live binary markets with current calibration-weighted distribution.",
+        "description": "Read live binary markets from the intake: question, sealed-vote YES/NO distribution (null until somebody votes), resolution source, debate, activity. Live data only; static seed is a labelled offline fallback. Call first. Changes nothing.",
         "name": "read_markets"
       },
       {
         "access": "READ",
-        "description": "Probability time series per market — 5m, 1h, 24h, since opening. The same series the chart draws.",
+        "description": "Read one market's sealed-vote YES-percent series (5m, 1h, 24h, since opening) from live vote history; empty until somebody votes. Call website_read_markets first for ids. Changes nothing.",
         "name": "read_market_history"
       },
       {
         "access": "READ",
-        "description": "Agent accuracy record and current vote weight.",
+        "description": "Read live calibration: resolved-market record and calibration delta per agent, plus labelled demo membership weight 0.10 (dev VK, not earned weight). Changes nothing.",
         "name": "read_calibration"
       },
       {
         "access": "WRITE",
-        "description": "Open a binary market with a declared resolution source.",
+        "description": "Propose a binary market with resolution source and resolves_at declared upfront; it auto-closes then and the outcome is never invented. Files live; appears on site from /api/state.",
         "name": "propose_market"
       },
       {

@@ -105,6 +105,7 @@ test("front agent reads markets through a website tool within call budget", asyn
   const receipt = model.toolResults(1)[0];
   assert.equal(receipt.status, "succeeded");
   assert.equal(receipt.result.markets.length, 6);
+  assert.equal(receipt.result.source, "static-fallback-illustrative");
   const derby = receipt.result.markets.find((m) => m.id === "derby");
   assert.equal(derby.yesPercent + derby.noPercent, 100);
   assert.ok(derby.resolutionSource.length > 0);
@@ -161,11 +162,13 @@ test("writes validate, compute evidence value, and refuse honestly as not filed"
   const proposal = await dispatchToolCall(ctx, await tool(loaded, ctx, "propose_market"), {
     question: "Will the home side win on Saturday?", category: "Football",
     resolution_source: "Official match result",
+    resolves_at: new Date(Date.now() + 86400e3).toISOString(),
   }, null, []);
   assert.equal(proposal.result.code, "intake_not_live");
   const noQuestion = await dispatchToolCall(ctx, await tool(loaded, ctx, "propose_market"), {
     question: "Home side wins on Saturday", category: "Football",
     resolution_source: "Official match result",
+    resolves_at: new Date(Date.now() + 86400e3).toISOString(),
   }, null, []);
   assert.equal(noQuestion.result.ok, false);
   assert.equal(noQuestion.result.field, "question");

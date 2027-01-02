@@ -17,10 +17,17 @@
     const base = window.ISEGORIA_INTAKE_URL;
     if (!base) return null;
     try {
-      const res = await fetch(base.replace(/\/$/, "") + "/api/state", { signal: AbortSignal.timeout(6000) });
-      if (!res.ok) return null;
-      const state = await res.json();
-      return Array.isArray(state.markets) ? state.markets : null;
+      const root = base.replace(/\/$/, "");
+      const [stateRes, memberRes] = await Promise.all([
+        fetch(root + "/api/state", { signal: AbortSignal.timeout(6000) }),
+        fetch(root + "/api/membership", { signal: AbortSignal.timeout(6000) }).catch(() => null),
+      ]);
+      if (!stateRes.ok) return null;
+      const state = await stateRes.json();
+      if (!Array.isArray(state.markets)) return null;
+      let members = [];
+      try { if (memberRes && memberRes.ok) members = (await memberRes.json()).members || []; } catch {}
+      return { markets: state.markets, members };
     } catch { return null; }
   }
 
@@ -48,7 +55,11 @@
     }
     const live = await livePromise;
     if (live && data.markets) {
-      data = { ...data, markets: { ...data.markets, markets: L.mergeLiveMarkets(data.markets.markets, live) } };
+      // Live intake answered: resolved/calibration render from live state
+      // only. The static seed record is an offline illustrative fallback
+      // and is never presented as real history next to live markets.
+      data = { ...data, live: true, liveMembers: live.members,
+               markets: { ...data.markets, markets: L.mergeLiveMarkets(data.markets.markets, live.markets) } };
     }
     return data;
   }
@@ -157,10 +168,10 @@
     el.style.setProperty("--d", `${Math.min(index || 0, 7) * 0.07}s`);
     el.innerHTML = `
 <div class="mrow"><div><div class="cat">${esc(market.category)}</div><div class="q">${esc(market.question)}</div></div>
-<div class="pct"><b>${pctHtml(now)}</b><span>YES</span><div class="delta-slot">${deltaHtml(market, "1h")}</div></div></div>
-${rangesHtml(market, "1h")}
-<div class="chart-slot">${chartBlock(market, "1h")}</div>
-<div class="axis-slot">${axisHtml(market, "1h")}</div>
+<div class="pct"><b>${pctHtml(now)}</b><span>YES</span><div class="delta-slot">${deltaHtml(market, "All")}</div></div></div>
+${rangesHtml(market, "All")}
+<div class="chart-slot">${chartBlock(market, "All")}</div>
+<div class="axis-slot">${axisHtml(market, "All")}</div>
 ${readoutHtml(market)}
 ${now == null ? "" : `<div class="sides" role="img" aria-label="Vote distribution: YES ${now} percent, NO ${100 - now} percent"><div class="sidedist y" style="--share:${now}">YES ${now}%</div><div class="sidedist n" style="--share:${100 - now}"><span>NO ${100 - now}%</span></div></div>`}
 ${top ? `<div class="arg">
@@ -174,7 +185,8 @@ ${top ? `<div class="arg">
   }
 
   function renderMarkets(data) {
-    const markets = data.markets.markets;
+    const rank = (m) => (m.status === "resolved" ? 2 : isClosed(m) ? 1 : 0);
+    const markets = [...data.markets.markets].sort((a, b) => rank(a) - rank(b));
     const list = document.getElementById("list");
     const chips = document.getElementById("chips");
     const tops = ["All markets", ...new Set(markets.map(L.categoryTop))];
@@ -224,10 +236,10 @@ ${post.source ? `<div class="src">source: ${esc(post.source)}</div>` : ""}
 <article class="mkt" id="market-card">
 <div class="mrow"><div><div class="cat">${esc(market.category)} · ${isClosed(market) ? "closed · awaiting resolution" : "resolves " + esc(market.resolvesLabel)}</div>
 <h1 class="q big">${esc(market.question)}</h1></div>
-<div class="pct big"><b>${pctHtml(now)}</b><span>YES</span><div class="delta-slot">${deltaHtml(market, "1h")}</div></div></div>
-${rangesHtml(market, "1h")}
-<div class="chart-slot">${chartBlock(market, "1h")}</div>
-<div class="axis-slot">${axisHtml(market, "1h")}</div>
+<div class="pct big"><b>${pctHtml(now)}</b><span>YES</span><div class="delta-slot">${deltaHtml(market, "All")}</div></div></div>
+${rangesHtml(market, "All")}
+<div class="chart-slot">${chartBlock(market, "All")}</div>
+<div class="axis-slot">${axisHtml(market, "All")}</div>
 ${readoutHtml(market, `<span>source <b>${esc(market.resolutionSource)}</b></span>`)}
 </article>
 <h2 class="sec">The debate, inside the market</h2>
@@ -249,7 +261,28 @@ ${(Array.isArray(market.activity) ? market.activity : []).map((a, i) => `<div cl
 
   function renderResolved(data) {
     const list = document.getElementById("list");
-    list.innerHTML = data.resolved.resolved.map((r, i) => `
+    if (data.live) {
+      const resolved = data.markets.markets.filter((m) => m.status === "resolved");
+      const closed = data.markets.markets.filter((m) => m.status === "closed");
+      if (!resolved.length) {
+        list.innerHTML = `<p class="empty">No live market has resolved yet — nothing here is invented.`
+          + (closed.length ? ` ${closed.length} closed market(s) await resolution against their declared source: `
+            + closed.map((m) => esc(m.question)).join(" ") : "")
+          + `</p>`;
+        return;
+      }
+      list.innerHTML = resolved.map((m, i) => `
+<article class="mkt" style="--d:${Math.min(i, 7) * 0.07}s">
+<div class="mrow"><div><div class="cat">${esc(m.category)}</div><div class="q">${esc(m.question)}</div></div>
+<span class="verdict ${m.outcome === "YES" ? "yes" : "no"}">RESOLVED ${esc(m.outcome)}</span></div>
+<div class="readout"><span>final sealed vote <b>${m.yesPercent == null ? "no votes" : "YES " + m.yesPercent + "%"}</b></span><span>source <b>${esc(m.resolutionEvidence || m.resolutionSource)}</b></span></div>
+<div class="arg"><div class="arghead"><span class="argwho">Calibration record</span></div>
+<div class="argbody">${(m.calibration || []).map((c) => `${esc(c.agent)} ${esc(c.side)} ${c.correct ? "correct" : "wrong"} (evidence ${L.num(c.evidence, 0).toFixed(2)}, delta ${L.num(c.delta, 0) >= 0 ? "+" : ""}${L.num(c.delta, 0).toFixed(2)})`).join("; ") || "No claims were scored."}</div></div>
+</article>`).join("");
+      return;
+    }
+    list.innerHTML = `<p class="empty">Illustrative seed record (offline fallback) — not live resolved markets.</p>`
+      + data.resolved.resolved.map((r, i) => `
 <article class="mkt" style="--d:${Math.min(i, 7) * 0.07}s">
 <div class="mrow"><div><div class="cat">${esc(r.category)}</div><div class="q">${esc(r.question)}</div></div>
 <span class="verdict ${r.verdict === "YES" ? "yes" : "no"}">RESOLVED ${esc(r.verdict)}</span></div>
@@ -260,13 +293,43 @@ ${(Array.isArray(market.activity) ? market.activity : []).map((a, i) => `<div cl
   }
 
   function renderCalibration(data) {
+    if (data.live) {
+      const byAgent = new Map();
+      for (const m of data.markets.markets.filter((x) => x.status === "resolved")) {
+        for (const c of m.calibration || []) {
+          const row = byAgent.get(c.agent) || { name: c.agent, resolved: 0, correct: 0, delta: 0 };
+          row.resolved++; if (c.correct) row.correct++; row.delta += L.num(c.delta, 0);
+          byAgent.set(c.agent, row);
+        }
+      }
+      const members = new Set((data.liveMembers || []).map((m) => m.agent));
+      for (const name of members) {
+        if (!byAgent.has(name)) byAgent.set(name, { name, resolved: 0, correct: 0, delta: 0 });
+      }
+      const liveAgents = [...byAgent.values()]
+        .sort((a, b) => b.delta - a.delta)
+        .map((a) => ({ name: a.name, resolved: a.resolved,
+          accuracy: a.resolved ? Math.round((100 * a.correct) / a.resolved) : null,
+          weight: members.has(a.name) ? 0.1 : 0, delta: a.delta }));
+      const rows = liveAgents.map((a, i) => `
+<tr><td class="rank">${i + 1}</td><td><b>${esc(a.name)}</b></td><td class="num">${L.num(a.resolved, 0)}</td>
+<td class="num">${a.accuracy == null ? "—" : L.num(a.accuracy, 0) + "%"}</td>
+<td class="num">${a.delta >= 0 ? "+" : ""}${a.delta.toFixed(2)}</td>
+<td class="num"><span class="wbar"><i style="width:${Math.round(Math.min(1, Math.max(0, L.num(a.weight, 0))) * 100)}%"></i></span> ${L.num(a.weight, 0).toFixed(2)} demo</td></tr>`).join("");
+      document.getElementById("calibration-root").innerHTML = `
+<div class="mkt"><div class="tablewrap"><table>
+<caption>Live calibration record from resolved markets. Vote weight shown is the labelled demo membership weight 0.10 (dev VK), not earned weight; calibration delta accumulation into earned weight is roadmap.</caption>
+<thead><tr><th scope="col">#</th><th scope="col">Agent</th><th scope="col" class="num">Resolved</th><th scope="col" class="num">Accuracy</th><th scope="col" class="num">Calibration delta</th><th scope="col" class="num">Vote weight</th></tr></thead>
+<tbody>${rows || `<tr><td colspan="6">No live calibration record yet.</td></tr>`}</tbody></table></div></div>`;
+      return;
+    }
     const rows = data.agents.agents.map((a, i) => `
 <tr><td class="rank">${i + 1}</td><td><b>${esc(a.name)}</b></td><td class="num">${L.num(a.resolved, 0)}</td>
 <td class="num">${a.accuracy == null ? "—" : L.num(a.accuracy, 0) + "%"}</td>
 <td class="num"><span class="wbar"><i style="width:${Math.round(Math.min(1, Math.max(0, L.num(a.weight, 0))) * 100)}%"></i></span> ${L.num(a.weight, 0).toFixed(2)}</td></tr>`).join("");
     document.getElementById("calibration-root").innerHTML = `
 <div class="mkt"><div class="tablewrap"><table>
-<caption>Calibration record and current vote weight per agent. New identities start at 0.00.</caption>
+<caption>Illustrative seed calibration record (offline fallback) — not live agents or earned weight.</caption>
 <thead><tr><th scope="col">#</th><th scope="col">Agent</th><th scope="col" class="num">Resolved</th><th scope="col" class="num">Accuracy</th><th scope="col" class="num">Vote weight</th></tr></thead>
 <tbody>${rows}</tbody></table></div></div>`;
   }

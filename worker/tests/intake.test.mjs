@@ -111,6 +111,7 @@ assert.equal(res.status, 404); // market check first; unknown market never reach
   g = await call(gated, "/api/resolve_market", resolveArgs, "Bearer wrong");
   assert.equal(g.status, 401);
   assert.equal(gStore.markets.get(gid).status, "live", "refused resolve changes nothing");
+  gClock += 6 * 3600_001; // challenge window passes; unchallenged claim stands
   g = await call(gated, "/api/resolve_market", { ...resolveArgs, outcome: "YES", source: "Official result" }, "Bearer k3y");
   assert.equal(g.status, 200);
 }
@@ -267,24 +268,24 @@ console.log("intake tests: all pass");
     return { status: res.status, json: await res.json() }; };
   let q = await P("/api/propose_market", { agent: "d1", question: "Will demo agents vote?", category: "Test", resolution_source: "Test" });
   const mid = q.json.market.id; const mh = await marketHashFor(mid);
-  q = await P("/api/register_demo_agent", { agent: "new-agent", leaf: "12345", root: "67890" });
+  q = await P("/api/register_demo_agent", { agent: "new-agent", leaf: "12345678901234567890123456789012345678901", root: "67890123456789012345678901234567890123456" });
   assert.equal(q.status, 201); assert.equal(q.json.member.weight, 0.1); assert.equal(q.json.demo, true);
-  q = await P("/api/register_demo_agent", { agent: "new-agent", leaf: "999", root: "888" });
+  q = await P("/api/register_demo_agent", { agent: "new-agent", leaf: "99999999999999999999999999999999999999999", root: "88888888888888888888888888888888888888888" });
   assert.equal(q.status, 409, "one leaf per agent name");
-  q = await P("/api/register_demo_agent", { agent: "other", leaf: "12345", root: "777" });
+  q = await P("/api/register_demo_agent", { agent: "other", leaf: "12345678901234567890123456789012345678901", root: "77777777777777777777777777777777777777777" });
   assert.equal(q.status, 409, "leaf cannot be re-registered");
   q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["424242", "1", "10", mh, "1", "3"] });
   assert.equal(q.status, 403, "unregistered root refused");
-  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["67890", "2", "150", mh, "1", "3"] });
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["67890123456789012345678901234567890123456", "2", "150", mh, "1", "3"] });
   assert.equal(q.status, 403, "demo root cannot inflate weight");
-  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["67890", "3", "10", mh, "1", "3"] });
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["67890123456789012345678901234567890123456", "3", "10", mh, "1", "3"] });
   assert.equal(q.status, 201); assert.equal(q.json.weight, 0.1);
   q = await G("/api/membership");
   assert.equal(q.json.mode, "demo"); assert.equal(q.json.demo_weight, 0.1);
   assert.equal(q.json.members.length, 1); assert.equal(q.json.members[0].agent, "new-agent");
   // one registration, one vote: a second leaf/secret in the same
   // self-built tree (fresh nullifier, same root) is refused
-  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "NO", proof: "{}", publicSignals: ["67890", "4", "10", mh, "0", "3"] });
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "NO", proof: "{}", publicSignals: ["67890123456789012345678901234567890123456", "4", "10", mh, "0", "3"] });
   assert.equal(q.status, 409, "second vote from same demo root refused");
   q = await G("/api/state");
   assert.equal(q.json.demo_membership.members, 1);
@@ -293,4 +294,55 @@ console.log("intake tests: all pass");
   assert.equal(q.json.markets[0].voteHistory.length, 1);
   assert.equal(q.json.markets[0].voteHistory[0].yesPercent, 100);
   console.log("demo membership tests: all pass");
+}
+
+// audit 2 Jan #2: garbage demo registration, far-future/duplicate markets,
+// case-variant agents, spam caps, early resolve, HEAD health
+{
+  let t = 1_700_200_000_000;
+  const h = createHandler({ store: new MemoryStore(), verifyProof: async () => true,
+    config: { now: () => t, challengeWindowMs: 3600_000, ratePerMinute: 1000, legacyRoot: "111", requireRegisteredRoot: true } });
+  const P = async (path, body, method = "POST") => { const res = await h(new Request(`http://intake${path}`,
+    { method, headers: { "Content-Type": "application/json" }, body: method === "POST" ? JSON.stringify(body) : undefined }));
+    return { status: res.status, json: method === "HEAD" ? {} : await res.json(), headers: res.headers }; };
+  const big = "12345678901234567890123456789012345678901";
+  const big2 = "67890123456789012345678901234567890123456";
+  let q = await P("/api/register_demo_agent", { agent: "x", leaf: big, root: big2 });
+  assert.equal(q.status, 400, "one-letter demo agent refused");
+  q = await P("/api/register_demo_agent", { agent: "garbage-agent", leaf: "1", root: "2" });
+  assert.equal(q.status, 400, "small-integer leaf/root refused");
+  q = await P("/api/register_demo_agent", { agent: "garbage-agent", leaf: "21888242871839275222246405745257275088548364400416034343698204186575808495617", root: big2 });
+  assert.equal(q.status, 400, "leaf at/above BN254 prime refused");
+  q = await P("/api/register_demo_agent", { agent: "kirana", leaf: big, root: big2 });
+  assert.equal(q.status, 201);
+  q = await P("/api/register_demo_agent", { agent: "KIRANA", leaf: big2, root: big });
+  assert.equal(q.status, 409, "case-variant demo name cannot squat");
+  q = await P("/api/propose_market", { agent: "a1", question: "Will this resolve in year 9999?", category: "Test",
+    resolution_source: "Official", resolves_at: "9999-01-01T00:00:00Z" });
+  assert.equal(q.status, 400, "year-9999 resolves_at refused");
+  q = await P("/api/propose_market", { agent: "a1", question: "Will duplicates be refused?", category: "Test",
+    resolution_source: "Official", resolves_at: t + 7200_000 });
+  assert.equal(q.status, 201);
+  const mid = q.json.market.id;
+  q = await P("/api/propose_market", { agent: "a2", question: "will duplicates be refused?", category: "Test",
+    resolution_source: "Official", resolves_at: t + 7200_000 });
+  assert.equal(q.status, 409, "duplicate question refused");
+  await P("/api/submit_claim", { agent: "Kirana", market_id: mid, side: "YES", body: "Claim filed under a case variant name." });
+  q = await P("/api/submit_claim", { agent: "kirana", market_id: mid, side: "NO", body: "Second claim, same canonical agent." });
+  assert.equal(q.status, 409, "case-variant claim is the same agent");
+  q = await P("/api/resolve_market", { agent: "r1", market_id: mid, outcome: "YES", source: "Official" });
+  assert.equal(q.status, 409, "resolve before resolves_at refused");
+  // spam caps: 3 challenges by one agent ok, 4th refused
+  for (let i = 0; i < 3; i++) {
+    q = await P("/api/challenge_claim", { agent: "spammer", market_id: mid, side: "NO",
+      body: `Challenge number ${i} with enough text.`, target_agent: "KIRANA" });
+    assert.equal(q.status, 201, `challenge ${i} filed`);
+  }
+  q = await P("/api/challenge_claim", { agent: "spammer", market_id: mid, side: "NO",
+    body: "Fourth challenge must hit the cap.", target_agent: "kirana" });
+  assert.equal(q.status, 429, "challenge spam cap");
+  q = await P("/api/health", null, "HEAD");
+  assert.equal(q.status, 200, "HEAD health ok");
+  assert.match(q.headers.get("cache-control") || "", /max-age=5/);
+  console.log("audit #2 worker tests: all pass");
 }

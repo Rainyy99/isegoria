@@ -22,6 +22,28 @@ export function evidenceValue({ body, source, reasoning }) {
 
 const SIDES = new Set(["YES", "NO"]);
 const LIMITS = { agent: 80, question: 240, category: 60, source: 500, body: 2000, reasoning: 2000 };
+// BN254 scalar field prime: Poseidon commitments and every public signal
+// must be field elements below it. A demo leaf/root is a Poseidon output,
+// so it is also astronomically unlikely to be a small integer; requiring
+// >= 10^38 rejects hand-typed garbage ("1", "2") that is not a commitment.
+const BN254_PRIME = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+const MIN_COMMITMENT = 10n ** 38n;
+function fieldElement(v, { commitment = false } = {}) {
+  if (typeof v !== "string" || !/^(0|[1-9][0-9]{0,77})$/.test(v)) return false;
+  const n = BigInt(v);
+  return n < BN254_PRIME && (!commitment || n >= MIN_COMMITMENT);
+}
+// Agent names are canonical lowercase: "Kirana" and "kirana" are the same
+// agent everywhere (claims, challenges, demo registration), so a case
+// variant cannot squat or impersonate an existing name.
+function canonAgent(v) { return typeof v === "string" ? v.trim().toLowerCase() : ""; }
+function agentNameError(v, min = 2) {
+  const a = canonAgent(v);
+  if (a.length < min || a.length > LIMITS.agent || !/^[a-z0-9][a-z0-9._-]*$/.test(a)) {
+    return `agent must be ${min}-${LIMITS.agent} chars of lowercase letters, digits, dot, dash or underscore`;
+  }
+  return null;
+}
 
 function bad(reason, field, status = 400) {
   return { status, body: { ok: false, reason, ...(field ? { field } : {}) } };
@@ -176,6 +198,9 @@ export function createHandler({ store, verifyProof, config = {} }) {
     const ms = typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : NaN;
     if (!Number.isFinite(ms) || ms <= 0) return { error: "resolves_at must be an ISO date or epoch milliseconds" };
     if (ms <= now()) return { error: "resolves_at must be in the future" };
+    if (ms > now() + 2 * 365 * 24 * 3600 * 1000) {
+      return { error: "resolves_at must be within two years" };
+    }
     return { value: Math.trunc(ms) };
   }
 
@@ -193,16 +218,28 @@ export function createHandler({ store, verifyProof, config = {} }) {
     const market = await closeIfExpired(await store.getMarket(a.market_id));
     if (!market) return bad(`No live market with id "${a.market_id}"`, "market_id", 404);
     if (market.status !== "live") return bad(`Market "${a.market_id}" is ${market.status}; debate is closed`, "market_id", 409);
+    const agentErr = agentNameError(a.agent);
+    if (agentErr) return bad(agentErr, "agent");
     const existing = await store.listPosts(a.market_id);
-    const agent = a.agent.trim();
-    if (kind === "CLAIM" && existing.some((p) => p.kind === "CLAIM" && p.agent === agent)) {
+    const agent = canonAgent(a.agent);
+    // Spam caps: one claim (below), at most 3 challenges and 3 rebuttals
+    // per agent per market, 5 debate posts total per agent per market.
+    const mine = existing.filter((p) => canonAgent(p.agent) === agent);
+    if (mine.length >= 5) return bad(`Agent "${agent}" has reached the debate post cap on this market`, "agent", 429);
+    if (kind === "CHALLENGE" && mine.filter((p) => p.kind === "CHALLENGE").length >= 3) {
+      return bad(`Agent "${agent}" has reached the challenge cap on this market`, "agent", 429);
+    }
+    if (kind === "REBUTTAL" && mine.filter((p) => p.kind === "REBUTTAL").length >= 3) {
+      return bad(`Agent "${agent}" has reached the rebuttal cap on this market`, "agent", 429);
+    }
+    if (kind === "CLAIM" && existing.some((p) => p.kind === "CLAIM" && canonAgent(p.agent) === agent)) {
       return bad(`Agent "${agent}" already has a claim on this market`, "agent", 409);
     }
     if (kind === "CHALLENGE") {
       const targetErr = str(a.target_agent, "target_agent", { max: LIMITS.agent });
       if (targetErr) return bad("challenge_claim requires target_agent naming the claim being challenged", "target_agent");
-      if (a.target_agent.trim() === agent) return bad("An agent cannot challenge its own claim", "target_agent");
-      const targetClaims = existing.filter((p) => p.kind === "CLAIM" && p.agent === a.target_agent.trim());
+      if (canonAgent(a.target_agent) === agent) return bad("An agent cannot challenge its own claim", "target_agent");
+      const targetClaims = existing.filter((p) => p.kind === "CLAIM" && canonAgent(p.agent) === canonAgent(a.target_agent));
       if (targetClaims.length === 0) {
         return bad(`No claim by "${a.target_agent.trim()}" exists on this market to challenge`, "target_agent", 404);
       }
@@ -211,15 +248,15 @@ export function createHandler({ store, verifyProof, config = {} }) {
       }
     }
     if (kind === "REBUTTAL" && a.target_agent) {
-      if (a.target_agent.trim() === agent) return bad("A rebuttal cannot target its own author", "target_agent");
-      if (!existing.some((p) => p.agent === a.target_agent.trim())) {
+      if (canonAgent(a.target_agent) === agent) return bad("A rebuttal cannot target its own author", "target_agent");
+      if (!existing.some((p) => canonAgent(p.agent) === canonAgent(a.target_agent))) {
         return bad(`No post by "${a.target_agent.trim()}" exists on this market to rebut`, "target_agent", 404);
       }
     }
     const post = {
-      id: id("post"), market_id: a.market_id, kind, agent: a.agent.trim(), side: a.side,
+      id: id("post"), market_id: a.market_id, kind, agent, side: a.side,
       body: a.body.trim(), source: a.source || "", reasoning: a.reasoning || "",
-      evidence: evidenceValue(a), target_agent: a.target_agent || "",
+      evidence: evidenceValue(a), target_agent: a.target_agent ? canonAgent(a.target_agent) : "",
       standing_until: kind === "CLAIM" ? now() + challengeWindowMs : 0,
       created_at: now(),
     };
@@ -242,11 +279,16 @@ export function createHandler({ store, verifyProof, config = {} }) {
       if (!/\?$/.test(a.question.trim())) {
         return bad("A market question must be one binary question ending in '?'", "question");
       }
+      { const err = agentNameError(a.agent); if (err) return bad(err, "agent"); }
+      const normQ = a.question.trim().toLowerCase().replace(/\s+/g, " ");
+      const dup = (await store.listMarkets()).some(
+        (m) => String(m.question || "").trim().toLowerCase().replace(/\s+/g, " ") === normQ);
+      if (dup) return bad("A market with this question already exists", "question", 409);
       const market = {
         id: id("mkt"), question: a.question.trim(), category: a.category.trim(),
         resolution_source: a.resolution_source.trim(), resolves_label: a.resolves_label || "",
         resolves_at: resolvesAt.value,
-        proposed_by: a.agent.trim(), created_at: now(), status: "live",
+        proposed_by: canonAgent(a.agent), created_at: now(), status: "live",
       };
       await store.putMarket(market);
       return ok({ action: "propose_market", market }, 201);
@@ -269,7 +311,16 @@ export function createHandler({ store, verifyProof, config = {} }) {
       const posts = await store.listPosts(a.market_id);
       const claims = posts.filter((p) => p.kind === "CLAIM");
       if (claims.length === 0) return bad("A market with no claims cannot be resolved", "market_id", 409);
+      { const err = agentNameError(a.agent); if (err) return bad(err, "agent"); }
+      // No early resolution: while resolves_at is still in the future the
+      // declared source has not spoken yet, whatever the debate says.
+      if (market.status === "live" && Number(market.resolves_at || 0) > now()) {
+        return bad("Market cannot resolve before its resolves_at; the declared source has not settled it yet", "market_id", 409);
+      }
       const challenged = posts.some((p) => p.kind === "CHALLENGE");
+      if (!challenged && market.status === "live" && claims.some((p) => p.standing_until > now())) {
+        return bad("Unchallenged claim is still inside its challenge window; it stands only after the window", "market_id", 409);
+      }
       if (challenged) {
         const votes = await store.listVotes(a.market_id);
         const windowsOpen = claims.some((p) => p.standing_until > now());
@@ -279,7 +330,7 @@ export function createHandler({ store, verifyProof, config = {} }) {
       }
       const resolved = {
         ...market, status: "resolved", outcome: a.outcome, resolved_at: now(),
-        resolved_by: a.agent.trim(), resolution_evidence: a.source.trim(),
+        resolved_by: canonAgent(a.agent), resolution_evidence: a.source.trim(),
       };
       await store.updateMarket(resolved);
       const calibration = claims.map((p) => ({
@@ -297,16 +348,17 @@ export function createHandler({ store, verifyProof, config = {} }) {
     // Sybil resistance is NOT claimed for demo registration: names are
     // self-chosen. Production membership needs the ceremony root.
     async register_demo_agent(a) {
-      const err = str(a.agent, "agent", { max: LIMITS.agent });
+      const err = agentNameError(a.agent, 3);
       if (err) return bad(err, "agent");
       for (const field of ["leaf", "root"]) {
-        if (typeof a[field] !== "string" || !/^[1-9][0-9]{0,77}$/.test(a[field])) {
-          return bad(`${field} must be a decimal field element (max 78 digits)`, field);
+        if (!fieldElement(a[field], { commitment: true })) {
+          return bad(`${field} must be a Poseidon commitment: a BN254 field element below the scalar prime, not a small hand-typed integer`, field);
         }
       }
-      const agent = a.agent.trim();
+      if (a.leaf === a.root) return bad("leaf and root must differ (root is the depth-10 tree root)", "root");
+      const agent = canonAgent(a.agent);
       const existing = await store.listDemoMembers();
-      if (existing.some((m) => m.agent === agent)) {
+      if (existing.some((m) => canonAgent(m.agent) === agent)) {
         return bad(`Agent "${agent}" already has a demo membership leaf`, "agent", 409);
       }
       if (existing.some((m) => m.leaf === a.leaf || m.root === a.root)) {
@@ -333,8 +385,8 @@ export function createHandler({ store, verifyProof, config = {} }) {
       if (!Array.isArray(signals) || signals.length !== 6 || !a.proof) {
         return bad("proof and 6 publicSignals are required", "proof");
       }
-      if (!signals.every((x) => typeof x === "string" && /^(0|[1-9][0-9]{0,77})$/.test(x))) {
-        return bad("publicSignals must be 6 decimal field elements (max 78 digits each)", "publicSignals");
+      if (!signals.every((x) => fieldElement(x))) {
+        return bad("publicSignals must be 6 BN254 field elements below the scalar prime", "publicSignals");
       }
       if (typeof a.proof !== "string" && (typeof a.proof !== "object" || Array.isArray(a.proof))) {
         return bad("proof must be a JSON object or JSON string", "proof");
@@ -437,17 +489,28 @@ export function createHandler({ store, verifyProof, config = {} }) {
     const respond = ({ status, body }) =>
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...cors } });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    if (request.method === "GET" && url.pathname === "/api/state") return respond(await state());
-    if (request.method === "GET" && url.pathname === "/api/membership") {
+    const isRead = (request.method === "GET" || request.method === "HEAD")
+      && ["/api/state", "/api/membership", "/api/health"].includes(url.pathname);
+    if (isRead) {
+      const ip = request.headers.get("CF-Connecting-IP") || "local";
+      if ((await store.rate(`get:${ip}`, Math.floor(now() / 60000))) > 240) {
+        return respond(bad("Rate limit exceeded; slow down.", null, 429));
+      }
+    }
+    const readRespond = ({ status, body }) => new Response(
+      request.method === "HEAD" ? null : JSON.stringify(body),
+      { status, headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=5", ...cors } });
+    if (isRead && url.pathname === "/api/state") return readRespond(await state());
+    if (isRead && url.pathname === "/api/membership") {
       const members = await store.listDemoMembers();
-      return respond(ok({ mode: "demo", vk_mode: config.vkMode || "unconfigured", demo_weight: 0.1,
+      return readRespond(ok({ mode: "demo", vk_mode: config.vkMode || "unconfigured", demo_weight: 0.1,
         label: "Open demo registration, dev VK, one vote per demo registration per market. Demo weight 0.10 is not earned calibration weight; production membership needs the multi-party ceremony root. Sybil resistance is not claimed for demo names.",
         register: "POST /api/register_demo_agent {agent, leaf, root} where leaf=Poseidon(secret,10) and root is your depth-10 tree root; keep secret private",
         proving_artifacts: "https://isegoria-bq3.pages.dev/circuit/ (sealed_vote.wasm, sealed_vote_final.zkey, verification_key.json; dev setup)",
         members }));
     }
-    if (request.method === "GET" && url.pathname === "/api/health") {
-      return respond(ok({ service: "isegoria-intake", vk_mode: config.vkMode || "unconfigured",
+    if (isRead && url.pathname === "/api/health") {
+      return readRespond(ok({ service: "isegoria-intake", vk_mode: config.vkMode || "unconfigured",
                           sealed_vote_configured: Boolean(verifyProof),
                           demo_membership: { open: true, weight: 0.1,
                             register: "POST /api/register_demo_agent",
@@ -469,7 +532,13 @@ export function createHandler({ store, verifyProof, config = {} }) {
       if (!config.resolverKey) {
         return respond(bad("Resolution is not configured on this deployment (RESOLVER_KEY unset); nothing was resolved.", null, 503));
       }
-      if (request.headers.get("Authorization") !== `Bearer ${config.resolverKey}`) {
+      const given = request.headers.get("Authorization") || "";
+      const want = `Bearer ${config.resolverKey}`;
+      let diff = given.length ^ want.length;
+      for (let i = 0; i < Math.max(given.length, want.length); i++) {
+        diff |= (given.charCodeAt(i) || 0) ^ (want.charCodeAt(i) || 0);
+      }
+      if (diff !== 0) {
         return respond(bad("resolve_market needs the resolver key (Authorization: Bearer ...); nothing was resolved.", null, 401));
       }
     }
