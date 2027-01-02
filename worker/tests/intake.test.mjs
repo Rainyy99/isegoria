@@ -255,3 +255,35 @@ console.log("intake tests: all pass");
   assert.equal(q.status, 413, "oversized body refused");
   console.log("audit type/weight/signals tests: all pass");
 }
+
+// demo membership: register leaf, vote weight 0.10 only, unregistered root refused
+{
+  const h = createHandler({ store: new MemoryStore(), verifyProof: async () => true,
+    config: { ratePerMinute: 100, legacyRoot: "111", requireRegisteredRoot: true, vkMode: "dev" } });
+  const P = async (path, body) => { const res = await h(new Request(`http://intake${path}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+    return { status: res.status, json: await res.json() }; };
+  const G = async (path) => { const res = await h(new Request(`http://intake${path}`));
+    return { status: res.status, json: await res.json() }; };
+  let q = await P("/api/propose_market", { agent: "d1", question: "Will demo agents vote?", category: "Test", resolution_source: "Test" });
+  const mid = q.json.market.id; const mh = await marketHashFor(mid);
+  q = await P("/api/register_demo_agent", { agent: "new-agent", leaf: "12345", root: "67890" });
+  assert.equal(q.status, 201); assert.equal(q.json.member.weight, 0.1); assert.equal(q.json.demo, true);
+  q = await P("/api/register_demo_agent", { agent: "new-agent", leaf: "999", root: "888" });
+  assert.equal(q.status, 409, "one leaf per agent name");
+  q = await P("/api/register_demo_agent", { agent: "other", leaf: "12345", root: "777" });
+  assert.equal(q.status, 409, "leaf cannot be re-registered");
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["424242", "1", "10", mh, "1", "3"] });
+  assert.equal(q.status, 403, "unregistered root refused");
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["67890", "2", "150", mh, "1", "3"] });
+  assert.equal(q.status, 403, "demo root cannot inflate weight");
+  q = await P("/api/cast_sealed_vote", { market_id: mid, side: "YES", proof: "{}", publicSignals: ["67890", "3", "10", mh, "1", "3"] });
+  assert.equal(q.status, 201); assert.equal(q.json.weight, 0.1);
+  q = await G("/api/membership");
+  assert.equal(q.json.mode, "demo"); assert.equal(q.json.demo_weight, 0.1);
+  assert.equal(q.json.members.length, 1); assert.equal(q.json.members[0].agent, "new-agent");
+  q = await G("/api/state");
+  assert.equal(q.json.demo_membership.members, 1);
+  assert.equal(q.json.markets[0].voteTally.yesWeight, 0.1);
+  console.log("demo membership tests: all pass");
+}

@@ -63,6 +63,7 @@ export class MemoryStore {
     this.posts = [];
     this.votes = [];
     this.rates = new Map();
+    this.demoMembers = [];
   }
   async putMarket(m) { this.markets.set(m.id, m); }
   async updateMarket(m) { this.markets.set(m.id, { ...this.markets.get(m.id), ...m }); }
@@ -75,6 +76,9 @@ export class MemoryStore {
   }
   async putVote(v) { this.votes.push(v); }
   async listVotes(marketId) { return this.votes.filter((v) => v.market_id === marketId); }
+  async putDemoMember(m) { this.demoMembers.push(m); }
+  async listDemoMembers() { return [...this.demoMembers]; }
+  async getDemoMemberByRoot(root) { return this.demoMembers.find((m) => m.root === root) || null; }
   async rate(ip, minute) {
     const key = `${ip}:${minute}`;
     const n = (this.rates.get(key) || 0) + 1;
@@ -125,6 +129,18 @@ export class D1Store {
   async listVotes(marketId) {
     const r = await this.db.prepare("SELECT * FROM votes WHERE market_id=?").bind(marketId).all();
     return r.results || [];
+  }
+  async putDemoMember(m) {
+    await this.db.prepare(
+      "INSERT INTO demo_members (agent,leaf,root,weight,created_at) VALUES (?,?,?,?,?)"
+    ).bind(m.agent, m.leaf, m.root, m.weight, m.created_at).run();
+  }
+  async listDemoMembers() {
+    const r = await this.db.prepare("SELECT agent,leaf,root,weight,created_at FROM demo_members ORDER BY created_at").all();
+    return r.results || [];
+  }
+  async getDemoMemberByRoot(root) {
+    return this.db.prepare("SELECT agent,leaf,root,weight,created_at FROM demo_members WHERE root=?").bind(root).first();
   }
   async rate(ip, minute) {
     await this.db.prepare(
@@ -273,6 +289,35 @@ export function createHandler({ store, verifyProof, config = {} }) {
       return ok({ action: "resolve_market", market: resolved, calibration }, 200);
     },
 
+    // Open demo membership (labelled demo, not production): any agent may
+    // register one leaf commitment Poseidon(secret, 10) and the root of a
+    // depth-10 tree containing it. The secret never leaves the agent.
+    // Votes under a registered demo root must prove weight exactly 10
+    // (0.10 demo weight), so a self-built tree cannot inflate weight.
+    // Sybil resistance is NOT claimed for demo registration: names are
+    // self-chosen. Production membership needs the ceremony root.
+    async register_demo_agent(a) {
+      const err = str(a.agent, "agent", { max: LIMITS.agent });
+      if (err) return bad(err, "agent");
+      for (const field of ["leaf", "root"]) {
+        if (typeof a[field] !== "string" || !/^[1-9][0-9]{0,77}$/.test(a[field])) {
+          return bad(`${field} must be a decimal field element (max 78 digits)`, field);
+        }
+      }
+      const agent = a.agent.trim();
+      const existing = await store.listDemoMembers();
+      if (existing.some((m) => m.agent === agent)) {
+        return bad(`Agent "${agent}" already has a demo membership leaf`, "agent", 409);
+      }
+      if (existing.some((m) => m.leaf === a.leaf || m.root === a.root)) {
+        return bad("This leaf/root is already registered", "leaf", 409);
+      }
+      const member = { agent, leaf: a.leaf, root: a.root, weight: 0.1, created_at: now() };
+      await store.putDemoMember(member);
+      return ok({ action: "register_demo_agent", member, demo: true,
+                  label: "demo membership, weight 0.10, dev VK; not production calibration weight" }, 201);
+    },
+
     async cast_sealed_vote(a) {
       const err = str(a.market_id, "market_id", { max: 80 });
       if (err) return bad(err, "market_id");
@@ -301,6 +346,19 @@ export function createHandler({ store, verifyProof, config = {} }) {
       const weightNum = Number(weight) / 100; // circuit carries weight x100
       if (!Number.isFinite(weightNum) || weightNum <= 0 || weightNum > 10) {
         return bad("proven weight out of range", "publicSignals");
+      }
+      // Root gate: the legacy dev root (config.legacyRoot, weight as
+      // proven) or a registered demo root (weight exactly 0.10). Any
+      // other root is a self-made tree and is refused. When no legacy
+      // root is configured (local tests with a stub verifier) the stub
+      // decides, matching previous test behaviour.
+      const root = signals[0];
+      if (config.legacyRoot && root === String(config.legacyRoot)) {
+        // legacy dev membership
+      } else if (config.legacyRoot || config.requireRegisteredRoot) {
+        const member = await store.getDemoMemberByRoot(root);
+        if (!member) return bad("Membership root is not registered; register a demo leaf first (POST /api/register_demo_agent).", "publicSignals", 403);
+        if (weight !== "10") return bad("Demo membership votes must prove weight 0.10 exactly.", "publicSignals", 403);
       }
       if (await store.hasNullifier(a.market_id, nullifier)) {
         return bad("This nullifier has already voted on this market", "nullifier", 409);
@@ -340,7 +398,10 @@ export function createHandler({ store, verifyProof, config = {} }) {
                      yesPercent: yesW + noW > 0 ? Math.round((100 * yesW) / (yesW + noW)) : null },
       });
     }
-    return ok({ markets, vk_mode: config.vkMode || "unconfigured" });
+    const demoMembers = await store.listDemoMembers();
+    return ok({ markets, vk_mode: config.vkMode || "unconfigured",
+                demo_membership: { open: true, weight: 0.1, members: demoMembers.length,
+                  label: "demo/dev membership; production ceremony pending" } });
   }
 
   return async function handle(request) {
@@ -359,9 +420,20 @@ export function createHandler({ store, verifyProof, config = {} }) {
       new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...cors } });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (request.method === "GET" && url.pathname === "/api/state") return respond(await state());
+    if (request.method === "GET" && url.pathname === "/api/membership") {
+      const members = await store.listDemoMembers();
+      return respond(ok({ mode: "demo", vk_mode: config.vkMode || "unconfigured", demo_weight: 0.1,
+        label: "Open demo registration, dev VK. Demo weight 0.10 is not earned calibration weight; production membership needs the multi-party ceremony root. Sybil resistance is not claimed for demo names.",
+        register: "POST /api/register_demo_agent {agent, leaf, root} where leaf=Poseidon(secret,10) and root is your depth-10 tree root; keep secret private",
+        proving_artifacts: "https://isegoria-bq3.pages.dev/circuit/ (sealed_vote.wasm, sealed_vote_final.zkey, verification_key.json; dev setup)",
+        members }));
+    }
     if (request.method === "GET" && url.pathname === "/api/health") {
       return respond(ok({ service: "isegoria-intake", vk_mode: config.vkMode || "unconfigured",
-                          sealed_vote_configured: Boolean(verifyProof) }));
+                          sealed_vote_configured: Boolean(verifyProof),
+                          demo_membership: { open: true, weight: 0.1,
+                            register: "POST /api/register_demo_agent",
+                            label: "demo/dev membership; production ceremony pending" } }));
     }
     const match = url.pathname.match(/^\/api\/([a-z_]+)$/);
     if (request.method !== "POST" || !match || !routes[match[1]]) {
@@ -407,7 +479,9 @@ export async function makeGroth16Verifier(env) {
   if (!env.VK_JSON || !env.MEMBERSHIP_ROOT) return null;
   const vk = JSON.parse(env.VK_JSON);
   const { bn254 } = await import("@noble/curves/bn254.js");
-  const expectedRoot = String(env.MEMBERSHIP_ROOT);
+  // Root membership is gated in cast_sealed_vote (legacy dev root or a
+  // registered demo root at weight 0.10); this verifier only checks the
+  // Groth16 proof and side binding.
   const G1 = (a) => bn254.G1.Point.fromAffine({ x: BigInt(a[0]), y: BigInt(a[1]) });
   const G2 = (a) => bn254.G2.Point.fromAffine({
     x: { c0: BigInt(a[0][0]), c1: BigInt(a[0][1]) },
@@ -417,7 +491,6 @@ export async function makeGroth16Verifier(env) {
   const gamma = G2(vk.vk_gamma_2), delta = G2(vk.vk_delta_2);
   const IC = vk.IC.map(G1);
   return async (proof, publicSignals, args) => {
-    if (String(publicSignals[0]) !== expectedRoot) return false;
     const sideBit = args.side === "YES" ? "1" : "0";
     if (String(publicSignals[4]) !== sideBit) return false;
     try {
@@ -457,6 +530,7 @@ export default {
     return createHandler({ store, verifyProof, config: {
       vkMode: env.VK_MODE || (env.VK_JSON ? "configured" : "unconfigured"),
       requireResolverKey: true, resolverKey: env.RESOLVER_KEY || null,
+      legacyRoot: env.MEMBERSHIP_ROOT || null, requireRegisteredRoot: true,
     } })(request);
   },
 };

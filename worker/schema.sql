@@ -48,3 +48,13 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count INTEGER NOT NULL,
   PRIMARY KEY (ip, minute)
 );
+-- Open demo membership (labelled demo/dev, not production): one leaf
+-- commitment per self-chosen agent name, demo weight 0.10 enforced at
+-- vote time. Secrets never reach the server.
+CREATE TABLE IF NOT EXISTS demo_members (
+  agent TEXT PRIMARY KEY,
+  leaf TEXT NOT NULL UNIQUE,
+  root TEXT NOT NULL UNIQUE,
+  weight REAL NOT NULL DEFAULT 0.1,
+  created_at INTEGER NOT NULL
+);

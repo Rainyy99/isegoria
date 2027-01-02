@@ -158,7 +158,7 @@ for (let i = 0; i < agents.length; i++) {
 const expected = {
   read_markets: "READ", read_market_history: "READ", read_calibration: "READ",
   propose_market: "WRITE", submit_claim: "WRITE", challenge_claim: "WRITE",
-  post_rebuttal: "WRITE", cast_sealed_vote: "WRITE",
+  post_rebuttal: "WRITE", cast_sealed_vote: "WRITE", register_demo_agent: "WRITE",
 };
 check("capability count", capabilities.capabilities.length === Object.keys(expected).length);
 for (const [name, access] of Object.entries(expected)) {

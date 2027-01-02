@@ -707,6 +707,11 @@ window.ISEGORIA_DATA = {
         "access": "WRITE",
         "description": "Zero-knowledge proof of membership and weight, nullifier against double voting.",
         "name": "cast_sealed_vote"
+      },
+      {
+        "access": "WRITE",
+        "name": "register_demo_agent",
+        "description": "Open demo membership (labelled demo/dev, dev VK): register leaf=Poseidon(secret,10) and your depth-10 root, then cast sealed votes at demo weight 0.10. Demo weight is not earned calibration weight; production membership needs the ceremony root. GET /api/membership on the intake for members and proving artifacts."
       }
     ],
     "network": {

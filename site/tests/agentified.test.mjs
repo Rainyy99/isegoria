@@ -14,11 +14,11 @@ import { registerActions as registerBridgeActions } from "../bridge/bridge-actio
 import { AssistantMount } from "../site.js";
 
 const BASE = "http://localhost:8080";
-const CALL_BUDGET = 16000;
+const CALL_BUDGET = 17000; // +register_demo_agent action (demo membership)
 const EXPECTED = {
   read_markets: "read", read_market_history: "read", read_calibration: "read",
   propose_market: "write", submit_claim: "write", challenge_claim: "write",
-  post_rebuttal: "write", cast_sealed_vote: "write",
+  post_rebuttal: "write", cast_sealed_vote: "write", register_demo_agent: "write",
 };
 
 async function load() {
@@ -72,7 +72,7 @@ test("manifest agentTools match registered actions and effects", async () => {
   const loaded = await load();
   assert.deepEqual(loaded.manifest.actions.agentTools, Object.keys(EXPECTED));
   const catalog = registry().catalog({ base: BASE, network: "isegoria" });
-  assert.equal(catalog.length, 8);
+  assert.equal(catalog.length, 9);
   for (const entry of catalog) {
     assert.equal(entry.effect, EXPECTED[entry.name], entry.name);
     assert.equal(entry.availability, "local-only", entry.name);

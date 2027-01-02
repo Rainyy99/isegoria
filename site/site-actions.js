@@ -332,6 +332,23 @@ export function actionDefinitions() {
         return submitWrite("cast_sealed_vote", args, { market_id: args.market_id, side: args.side });
       },
     },
+    {
+      name: "register_demo_agent",
+      description:
+        "Demo membership (dev VK): register Poseidon(secret,10) leaf + root; vote weight 0.10. Secret stays private.",
+      effect: "write",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["agent", "leaf", "root"],
+        properties: {
+          agent: { type: "string", minLength: 1, maxLength: 80 },
+          leaf: { type: "string", minLength: 1, maxLength: 78, description: "Poseidon(secret,10)" },
+          root: { type: "string", minLength: 1, maxLength: 78, description: "Depth-10 root" },
+        },
+      },
+      execute: async (args) => submitWrite("register_demo_agent", args, { agent: args.agent, demo: true, weight: 0.1 }),
+    },
   ];
 }
 

@@ -79,7 +79,8 @@
       "submit_claim",
       "challenge_claim",
       "post_rebuttal",
-      "cast_sealed_vote"
+      "cast_sealed_vote",
+      "register_demo_agent"
     ]
   },
   "capabilities": [
@@ -122,11 +123,16 @@
       "access": "WRITE",
       "description": "Zero-knowledge proof of membership and weight, nullifier against double voting.",
       "name": "cast_sealed_vote"
+    },
+    {
+      "access": "WRITE",
+      "name": "register_demo_agent",
+      "description": "Open demo membership (labelled demo/dev, dev VK): register leaf=Poseidon(secret,10) and your depth-10 root, then cast sealed votes at demo weight 0.10. Demo weight is not earned calibration weight; production membership needs the ceremony root. GET /api/membership on the intake for members and proving artifacts."
     }
   ],
   "status": {
     "read_actions": "live \u2014 serve the published market data, history and calibration record",
-    "write_actions": "live \u2014 intake endpoint accepts propose/claim/challenge/rebuttal/sealed vote; resolve is resolver-key gated"
+    "write_actions": "live \u2014 intake accepts propose/claim/challenge/rebuttal/sealed vote and open demo registration (weight 0.10, dev VK, labelled demo); resolve is resolver-key gated"
   },
   "data": {
     "markets": "data/markets.json",
